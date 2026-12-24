@@ -1,10 +1,15 @@
-"""Fictional case INV-104. All quantities use pieces."""
+"""Fictional case INV-104. All quantities are individual units."""
+
+from decimal import Decimal
 
 from .receiving import Balance, Event, replay
 
 OPENING = 40
 BILLED = 120
-NET_LINE_PKR = 11_880
+CURRENCY = "USD"
+CURRENCY_SYMBOL = "$"
+UNIT_PRICE = Decimal("2.50")
+INVOICE_VALUE = BILLED * UNIT_PRICE
 EVENTS = [
     Event("GR-1", "receipt", 72, 3),
     Event("GR-2", "receipt", 44, 1),

@@ -1,46 +1,60 @@
 """Build an offline HTML report from the fixed synthetic case."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
 
 from distri.receiving import Balance
-from distri.sample import BILLED, EVENTS, NET_LINE_PKR, OPENING, snapshot
+from distri.sample import (
+    BILLED,
+    CURRENCY,
+    CURRENCY_SYMBOL,
+    EVENTS,
+    INVOICE_VALUE,
+    OPENING,
+    UNIT_PRICE,
+    snapshot,
+)
 
 ROOT = Path(__file__).resolve().parent
 TITLES = ["Opening", "Delivery 1", "Delivery 2", "Closure", "Sale", "Return"]
 
 
-def pieces(count: int) -> str:
-    return f"{count} piece" if count == 1 else f"{count} pieces"
+def units(count: int) -> str:
+    return f"{count} unit" if count == 1 else f"{count} units"
+
+
+def money(amount: Decimal) -> str:
+    return f"{escape(CURRENCY_SYMBOL)}{amount:,.2f}"
 
 
 def explain(step: int, stock: Balance) -> str:
     if not step:
         return (
-            f"The supplier billed {pieces(BILLED)}. "
-            f"Opening stock is {pieces(stock.sellable)}."
+            f"The invoice lists {units(BILLED)}. "
+            f"Opening stock remains at {units(stock.sellable)}."
         )
     event = EVENTS[step - 1]
-    quantity = pieces(event.units)
+    quantity = units(event.units)
     good = event.units - event.damaged
     if event.kind == "receipt":
         return (
             f"Received {quantity}. Added {good} to sellable stock "
-            f"and quarantined {pieces(event.damaged)} for damage."
+            f"and held {event.damaged} for inspection."
         )
     if event.kind == "close":
         if not stock.short:
-            return f"Supplier confirmed full delivery of {pieces(stock.received)}."
+            return f"The supplier confirmed delivery of all {units(stock.received)}."
         return (
-            f"Supplier confirmed a shortage of {pieces(stock.short)}. "
-            f"Stock on site stays at {pieces(stock.sellable + stock.held)}."
+            f"The supplier confirmed a shortage of {units(stock.short)}. "
+            f"Stock on site remains at {units(stock.sellable + stock.held)}."
         )
     if event.kind == "sale":
-        return f"Sold {quantity}, leaving {pieces(stock.sellable)} available for sale."
+        return f"Sold {quantity}, leaving {units(stock.sellable)} available for sale."
+    damaged = "unit" if event.damaged == 1 else "units"
     return (
-        f"Customer returned {quantity}. Restocked {good} and held "
-        f"{event.damaged} damaged for inspection. The supplier review stays the same."
+        f"The customer returned {quantity}. Restocked {good} and held "
+        f"{event.damaged} damaged {damaged} for inspection."
     )
 
 
@@ -69,19 +83,23 @@ def delivery_breakdown(stock: Balance) -> str:
 
 def render_step(step: int, rows: str) -> str:
     stock = snapshot(step)
-    affected = stock.inbound_damage + stock.short
+    rate_row = ""
     if not stock.closed:
         status = f"{stock.pending} pending"
         if stock.pending:
-            note = "The supplier may still deliver the outstanding pieces."
+            note = "The supplier may still deliver the outstanding units."
         else:
-            note = "All billed pieces received. Awaiting supplier confirmation."
+            note = "All units received. Supplier confirmation is pending."
         basis = "Awaiting closure"
     else:
-        unit_value = Decimal(NET_LINE_PKR) / BILLED
+        affected = stock.inbound_damage + stock.short
+        rate = (Decimal(affected) * 100 / BILLED).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         status = "Delivery closed"
-        note = f"{pieces(affected)} × PKR {unit_value:,.0f} per piece"
-        basis = f"PKR {affected * unit_value:,.0f}"
+        note = f"{units(affected)} × {money(UNIT_PRICE)} per unit"
+        basis = money(affected * UNIT_PRICE)
+        rate_row = f'<p class="detail">Discrepancy rate <b>{rate}%</b></p>'
 
     ref = escape(EVENTS[step - 1].ref) if step else "INV-104"
     checked = "checked" if step == len(EVENTS) else ""
@@ -92,7 +110,7 @@ def render_step(step: int, rows: str) -> str:
       <p class="event">{explain(step, stock)}</p>
       <div class="stats">
         <div>Sellable<strong>{stock.sellable}</strong></div>
-        <div>In quarantine<strong>{stock.held}</strong></div>
+        <div>Held<strong>{stock.held}</strong></div>
         <div>On site<strong>{stock.sellable + stock.held}</strong></div>
         <div>Received<strong>{stock.received}<span> / {BILLED}</span></strong></div>
       </div>
@@ -100,7 +118,7 @@ def render_step(step: int, rows: str) -> str:
       <div class="panels">
         <section>
           <h2>Stock movements</h2>
-          <table aria-label="Stock movements in pieces">
+          <table aria-label="Stock movements in units">
             <thead><tr>
               <th scope="col">Record</th><th scope="col">Sellable ±</th>
               <th scope="col">Held ±</th><th scope="col">On site</th>
@@ -109,9 +127,10 @@ def render_step(step: int, rows: str) -> str:
           </table>
         </section>
         <aside>
-          <h2>Supplier review</h2><b>{status}</b>
-          <div class="basis">Provisional discrepancy value<strong>{basis}</strong>{note}</div>
-          <p class="credit">No credit issued</p>
+          <h2>Supplier review <span>{status}</span></h2>
+          <div class="basis">Provisional discrepancy<strong>{basis}</strong>{note}</div>
+          {rate_row}
+          <p class="detail">Credit status <b>No credit issued</b></p>
         </aside>
       </div>
     </article>"""
@@ -136,7 +155,15 @@ def render() -> str:
             f"<td>{after.sellable + after.held}</td></tr>"
         )
         views.append(render_step(step, rows))
-    return template.replace("<!-- views -->", "".join(views))
+    invoice = f"""
+      <div class="invoice">
+        <span>Invoice value · {escape(CURRENCY)}</span>
+        <strong>{money(INVOICE_VALUE)}</strong>
+        <span>{units(BILLED)} × {money(UNIT_PRICE)}</span>
+      </div>"""
+    return template.replace("<!-- invoice -->", invoice).replace(
+        "<!-- views -->", "".join(views)
+    )
 
 
 if __name__ == "__main__":

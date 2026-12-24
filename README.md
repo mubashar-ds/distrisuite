@@ -21,7 +21,7 @@ Open `dist/index.html` in a browser. Use the event buttons or arrow keys to comp
 
 ## Synthetic demo
 
-The fictional invoice INV-104 covers 120 bars of soap. Pick **Delivery 2**, then **Closure**. Both show 156 pieces on site. Only an explicit closure confirms the four missing pieces. Select **Return** to see 89 pieces on site.
+Orchard Wholesale’s fictional invoice INV-104 covers 120 units of S12 bar soap at $2.50 each, for a total of **$300.00 USD**. Pick **Delivery 2**, then **Closure**. Both show 156 units on site. Closure confirms the four missing units. Select **Return** to see 89 units on site.
 
 | Record | What happened | Sellable | Held |
 | --- | --- | ---: | ---: |
@@ -32,7 +32,9 @@ The fictional invoice INV-104 covers 120 bars of soap. Pick **Delivery 2**, then
 | SO-1 | 70 sold | 82 | 4 |
 | RT-1 | 3 returned, 1 held | 84 | 5 |
 
-The supplier review covers four pieces damaged on arrival and four missing units. Customer return damage adds to held stock only. The net line value of PKR 11,880 gives a provisional value of 8 × PKR 99 = PKR 792. No credit is recorded.
+After explicit closure, the supplier review counts four units damaged on arrival and four confirmed missing. The provisional discrepancy is **$20.00** (8 × $2.50). The discrepancy rate is **6.67%** (8 ÷ 120 billed units, rounded to two decimal places). Sales and customer returns affect warehouse stock only. No credit has been issued.
+
+`distri/sample.py` defines the currency and unit price. Money uses Python’s `Decimal`. Inventory calculations use unit counts only.
 
 ## Limitations
 
