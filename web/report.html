@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Receiving reconciliation · INV-104 · DistriSuite</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f5f7f7; color: #192f38; font: 15px/1.45 system-ui,sans-serif; font-variant-numeric: tabular-nums }
+  header { background: #12383b; color: #fff }
+  nav,main { width: min(1050px,92%); margin: auto }
+  nav { display: flex; align-items: center; gap: 16px; height: 62px; font-size: 14px }
+  nav strong { font-size: 20px; letter-spacing: -.6px }
+  nav em { margin-left: auto; font: 13px system-ui; color: #b1ece0 }
+  main { padding: 24px 0 }
+  h1,h2,p { margin: 0 }
+  h1 { font-size: clamp(26px,3.4vw,36px); letter-spacing: -.035em; line-height: 1.2 }
+  h2 { font-size: 18px; letter-spacing: -.35px; margin-bottom: 12px }
+  p,small,footer { color: #53656b }
+  .identity { color: #173d3e; font-weight: 600; margin: 9px 0 3px }
+  fieldset { border: none; margin: 20px 0 0; padding: 0; min-width: 0 }
+  legend { padding: 0 0 9px; font-size: 14px; font-weight: 600 }
+  .steps { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px }
+  input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0 }
+  label { background: #e5ebeb; padding: 9px 14px; cursor: pointer; font-weight: 600; border-radius: 8px; overflow-wrap: anywhere }
+  label:hover { background: #d5e6e4 }
+  label small { display: block; font: 12px/1.6 ui-monospace,monospace }
+  input:checked + label { background: #0a6c60; color: white }
+  input:checked + label small { color: #cbf7e9 }
+  input:focus-visible + label { outline: 3px solid #12383b; outline-offset: 2px; box-shadow: inset 0 0 0 2px white }
+  article { display: none; grid-area: 2 / 1 / auto / -1 }
+  input:checked + label + article { display: block }
+  .event { margin: 16px 0 0; border-left: 3px solid #0a6c60; padding: 2px 0 2px 12px; color: #264c4d }
+  .stats,.panels { display: grid; gap: 12px; margin-top: 14px }
+  .stats { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .stats div,section,aside { background: white; border: 1px solid #d8e2df; border-radius: 12px; padding: 16px 20px; min-width: 0 }
+  .stats div { padding-block: 12px }
+  .stats div { color: #51656b; font-size: 14px }
+  .stats strong { display: block; font-size: 30px; color: #192f38; letter-spacing: -1px }
+  .stats div:first-child strong { color: #0a6c60 }
+  .stats div:nth-child(2) strong { color: #a24f04 }
+  .stats span { font-size: 17px; color: #64747a; letter-spacing: normal }
+  .delivery { margin-top: 14px }
+  .delivery h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px }
+  .delivery h2 span { font-size: 14px; color: #53656b; letter-spacing: normal }
+  .good { --color: #0a776b }
+  .damage { --color: #ca720f }
+  .pending { --color: #a7b9bf }
+  .short { --color: #aa3f50 }
+  .bar { display: flex; height: 13px; overflow: hidden; border-radius: 5px }
+  .bar span { flex-basis: 0; background: var(--color) }
+  dl { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 12px 0 0; font-size: 14px }
+  dl div { display: flex; align-items: baseline; gap: 7px }
+  dt { color: #40565d }
+  dt::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; background: var(--color) }
+  dd { font-weight: 700; margin: 0 }
+  .panels { grid-template-columns: 1.65fr 1fr; align-items: start }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; text-align: right }
+  th,td { padding: 9px 4px; border-bottom: 1px solid #e6ecea }
+  th:first-child { text-align: left }
+  thead th { color: #53656b; font-size: 13px; font-weight: 500 }
+  tbody tr:last-child { color: #075f52; background: #edf8f4 }
+  aside b { font-size: 14px; color: #0a6c60 }
+  .basis { margin-top: 12px; font-size: 14px; color: #365457; padding: 13px 15px; background: #edf6f3; border-radius: 8px }
+  .basis strong { display: block; font-size: 22px; margin: 3px 0; color: #103e37 }
+  .credit { margin-top: 12px; font-size: 14px; color: #40565d }
+  footer { margin: 18px 0; font-size: 13px }
+  @media (max-width: 900px) {
+    dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
+    dl div { justify-content: space-between }
+  }
+  @media (max-width: 730px) {
+    main { padding-top: 18px }
+    nav { height: 54px; gap: 8px }
+    nav em { font-size: 12px }
+    .steps { grid-template-columns: repeat(3,minmax(0,1fr)) }
+    article { grid-row: 3 }
+    .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+    .stats strong { font-size: 25px }
+    .panels { grid-template-columns: 1fr }
+    label,.stats div { padding: 9px 10px; font-size: 13px }
+    section,aside { padding: 14px }
+    nav span { display: none }
+    th,td,thead th { font-size: 13px; padding: 9px 2px }
+    dl { font-size: 13px }
+    .event { font-size: 14px }
+  }
+  @media (max-width: 380px) {
+    dl { grid-template-columns: 1fr }
+    label { padding-inline: 6px }
+    th,td,thead th { font-size: 12px }
+  }
+  @media (forced-colors: active) {
+    input:checked + label { border: 2px solid Highlight }
+    input:focus-visible + label { outline-color: Highlight }
+    .bar,dt::before { forced-color-adjust: none }
+  }
+</style>
+</head>
+<body>
+<header><nav><strong>DistriSuite</strong><span>Receiving</span><em>Read-only · Synthetic data</em></nav></header>
+<main>
+  <h1>Receiving reconciliation</h1>
+  <p class="identity">Invoice INV-104 · Orchard Wholesale · S12 bar soap</p>
+  <p>Individually wrapped hand soap bars, counted by the piece.</p>
+  <fieldset>
+    <legend>View stock after each event <small>Use arrow keys to switch events</small></legend>
+    <div class="steps"><!-- views --></div>
+  </fieldset>
+  <footer>Quarantined pieces remain on site. The supplier review covers inbound damage and confirmed shortages.</footer>
+</main>
+</body>
+</html>
