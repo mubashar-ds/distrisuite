@@ -1,0 +1,11 @@
+{
+  "name": "distrisuite-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

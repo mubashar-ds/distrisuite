@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 *.pem
 *.key
 *.pfx
@@ -53,4 +55,5 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 node_modules/
+.wrangler/
 .DS_Store
