@@ -1,7 +1,7 @@
 # DistriSuite dashboard Worker
 
-This ES module has no runtime dependencies. It serves the public synthetic dashboard at
-`distrisuite.mubashar.tech` once the Worker and custom domain are configured.
+This ES module serves the [public synthetic dashboard](https://distrisuite.mubashar.tech/)
+and has no runtime dependencies.
 
 ## Request flow
 
@@ -41,12 +41,12 @@ the repository root with `node --test infra/cloudflare/worker.test.mjs`.
 
 ## Wrangler dry run
 
-When ready to install development tools, run these commands from
-`infra/cloudflare`. The install supplies Wrangler 4.177.0 and its local
-configuration schema. The dry run bundles the Worker without publishing it.
+From `infra/cloudflare`, use `npm ci` for a clean install of Wrangler 4.177.0
+and its dependencies from `package-lock.json`. The dry run bundles the
+Worker without publishing it.
 
 ```sh
-npm install
+npm ci
 npx --no-install wrangler deploy --dry-run
 ```
 
@@ -61,5 +61,5 @@ The Worker reserves a 256 KiB buffer per GET while reading the dashboard.
 It trusts the fixed origin's HTML and has no fallback copy. Azure remains publicly
 accessible directly, outside these response policies. Keep the content synthetic.
 
-Local tests do not exercise Cloudflare's runtime, platform-added headers, DNS,
-TLS or live Azure responses. Deployment and custom-domain setup are separate.
+The offline tests and dry run do not verify public routing, platform-added
+headers, TLS or live Azure responses.

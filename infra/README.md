@@ -1,20 +1,22 @@
 # DistriSuite demo storage
 
-`main.bicep` defines one Azure Storage account for the synthetic receiving demo. The template targets an existing resource group.
+The deployed [Cloudflare Worker](cloudflare/README.md) fetches the dashboard from the Azure static website and serves it at [distrisuite.mubashar.tech](https://distrisuite.mubashar.tech/).
 
-## Template
+## Deployment
 
-- `targetScope` limits the template to resource-group scope.
-- `location` defaults to the resource group's region. Supply a different region if needed.
-- `storage` defines a general-purpose v2 account with standard locally redundant storage (`Standard_LRS`). Its tags identify the project, demo environment and Bicep as the management tool.
-- The name combines `distridemo` with the 13-character result of `uniqueString(resourceGroup().id)`. The same group produces the same 23-character name. Azure checks global availability at deployment.
-- `storageAccountName` is the only output. A later publishing workflow can use it to select the account.
+[main.bicep](main.bicep) provisions one `StorageV2` account with `Standard_LRS` redundancy in an existing resource group. It defaults to the group's region, derives the account name from the group ID and outputs only `storageAccountName`.
 
-## Access and publication
+We used the Azure CLI separately to enable static website hosting, assign the `Storage Blob Data Contributor` role at the `$web` container scope through Azure RBAC and upload `dist/index.html` to `$web`. The site uses `index.html` as its index document.
 
-The public endpoint accepts HTTPS with TLS 1.2 or newer. Anonymous blob access and Shared Key authorization are disabled. The Azure portal defaults to Microsoft Entra authorization. Users and automation need appropriate data permissions.
+Automated publishing and OpenID Connect (OIDC) authentication for CI are planned. The current workflow validates the template and builds the dashboard without deploying it.
 
-Separate tasks will enable static website hosting, upload the generated demo, assign RBAC roles and configure OIDC for automation. The static website endpoint serves public files independently of the blob access setting. Publish only reviewed synthetic content there. [Azure Storage static website access](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-static-website)
+## Access and security
+
+The account requires HTTPS with TLS 1.2 or newer. Shared Key authorization and anonymous blob access are disabled. The Azure portal defaults to Microsoft Entra authorization. Uploads require appropriate data permissions.
+
+The [Azure static website endpoint](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-static-website) remains public even with anonymous blob access disabled. Direct requests bypass the Worker's security headers. Publish only reviewed synthetic content to `$web`.
+
+Compare the build checksum with the file served by Azure. Cloudflare can add an Insights script tag to the public response. The Worker's Content Security Policy blocks that script.
 
 ## Local validation
 

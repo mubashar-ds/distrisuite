@@ -1,12 +1,45 @@
 # DistriSuite
 
-DistriSuite compares a supplier invoice with deliveries and tracks sellable and held stock. It replays receipts, delivery closure, sales and inspected customer returns in order. Billing alone creates no stock.
+**[Open the live receiving dashboard](https://distrisuite.mubashar.tech/)**
 
-The replay validates quantities, rejects excess receipts and sales, and limits returns to units sold. Identical retries count once within a replay. Reusing an event ID with different data raises an error.
+DistriSuite helps a receiving team reconcile a supplier invoice with partial deliveries. The dashboard shows which units are ready to sell, which are held for inspection and which discrepancies need supplier review.
 
-## Run locally
+## Follow invoice INV-104
 
-Use uv and Python 3.12 from the project root. The application uses only the Python standard library. Ruff is the sole development dependency, locked in `uv.lock`.
+The read-only demo uses a fictional invoice from Orchard Wholesale for 120 units of S12 bar soap at $2.50 each, totaling **$300.00 USD**. Billing alone adds no stock.
+
+| Dashboard state | Record | What happened | Sellable | Held | On site |
+| --- | --- | --- | ---: | ---: | ---: |
+| Opening | INV-104 | 40 units already in stock | 40 | 0 | 40 |
+| Delivery 1 | GR-1 | 72 received, 3 damaged | 109 | 3 | 112 |
+| Delivery 2 | GR-2 | 44 received, 1 damaged | 152 | 4 | 156 |
+| Closure | CL-1 | Supplier confirms 4 units short | 152 | 4 | 156 |
+| Sale | SO-1 | 70 sold | 82 | 4 | 86 |
+| Return | RT-1 | 3 returned, 2 restocked and 1 held | 84 | 5 | 89 |
+
+Compare **Delivery 2** and **Closure**. The warehouse received 116 of 120 units. Closure turns the four pending units into a confirmed shortage without moving any stock. Even a fully received delivery stays open until the supplier confirms completion.
+
+The supplier review counts four units damaged on arrival and four missing. That puts the provisional discrepancy at **$20.00** (8 × $2.50), or **6.67%** of billed units. No credit has been issued.
+
+Sales and customer returns change warehouse stock only. The damaged return raises the held count to five while the supplier discrepancy stays at eight units.
+
+## How the dashboard is served
+
+```mermaid
+flowchart LR
+    P["Python build"] -->|Generates| H["index.html"]
+    H -->|Upload| A["Azure Storage"]
+    A -->|HTML| W["Cloudflare Worker"]
+    W -->|HTTPS| B["Browser"]
+```
+
+The [Python generator](build_demo.py) replays the events and produces one HTML file that works offline without JavaScript. Publishing is a separate step. The [Azure Storage website](infra/README.md) is publicly accessible, so the demo contains only synthetic data.
+
+The [Cloudflare Worker](infra/cloudflare/README.md) redirects HTTP to HTTPS and accepts only GET and HEAD on `/` and `/index.html`. It fetches a fixed origin without forwarding visitor credentials or query strings. It rejects redirects and non-HTML responses, limits reads to 256 KiB and times out after five seconds. Its security headers block scripts and framing.
+
+## Run and test locally
+
+Use Python 3.12 and uv (CI uses 0.14.0). The generator uses only the standard library, including `Decimal` for money. Ruff is the sole Python development dependency. Run from the repository root.
 
 ```sh
 uv lock --check
@@ -17,27 +50,22 @@ uv run --locked ruff format --check .
 uv run --locked python build_demo.py
 ```
 
-Open `dist/index.html` in a browser. Use the event buttons or arrow keys to compare snapshots. To print the same balances in the terminal, run `uv run --locked python -m distri.sample`.
+Open `dist/index.html` in a browser. Use the event buttons or arrow keys to compare states.
 
-## Synthetic demo
+Run the Worker tests with Node.js 26. They use mocked requests and require no package installation.
 
-Orchard Wholesale’s fictional invoice INV-104 covers 120 units of S12 bar soap at $2.50 each, for a total of **$300.00 USD**. Pick **Delivery 2**, then **Closure**. Both show 156 units on site. Closure confirms the four missing units. Select **Return** to see 89 units on site.
+```sh
+node --test infra/cloudflare/worker.test.mjs
+```
 
-| Record | What happened | Sellable | Held |
-| --- | --- | ---: | ---: |
-| INV-104 | 120 billed, 40 already in stock | 40 | 0 |
-| GR-1 | 72 received, 3 damaged | 109 | 3 |
-| GR-2 | 44 received, 1 damaged | 152 | 4 |
-| CL-1 | Supplier confirms the delivery is complete | 152 | 4 |
-| SO-1 | 70 sold | 82 | 4 |
-| RT-1 | 3 returned, 1 held | 84 | 5 |
+[GitHub Actions](.github/workflows/checks.yml) tests inventory balances, closure, HTML escaping and Worker request handling on pushes and pull requests targeting `main`. It also runs Ruff, builds the demo and checks the Bicep template by linting and compiling it.
 
-After explicit closure, the supplier review counts four units damaged on arrival and four confirmed missing. The provisional discrepancy is **$20.00** (8 × $2.50). The discrepancy rate is **6.67%** (8 ÷ 120 billed units, rounded to two decimal places). Sales and customer returns affect warehouse stock only. No credit has been issued.
+## Current limits
 
-`distri/sample.py` defines the currency and unit price. Money uses Python’s `Decimal`. Inventory calculations use unit counts only.
+The [receiving engine](distri/receiving.py) replays one invoice line for one SKU in memory. It rejects excess receipts and sales beyond sellable stock. It checks returns against cumulative sales without linking them to individual sale lines.
 
-## Limitations
+Identical event retries count once within a replay. Reusing an ID with different data raises an error. The dashboard has no database, sign-in or ability to post stock.
 
-The replay covers one SKU and one invoice line in memory. Returns use total sales for the case. Duplicate protection ends with each replay. A live system would need sale-line links, permissions and transaction controls.
+## Planned work
 
-The offline report uses fixed synthetic events. It has no database, sign-in, uploads, model calls or purchasing actions. Keep customer records and credentials outside the project. Use placeholders only in `.env.example`.
+Document AI for invoice extraction, discrepancy analytics, demand forecasting and controlled agents that propose actions for human review are planned for future releases.
