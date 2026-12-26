@@ -41,16 +41,17 @@ The [Cloudflare Worker](infra/cloudflare/README.md) redirects HTTP to HTTPS and 
 
 Use Python 3.12 and uv (CI uses 0.14.0). The static dashboard generator uses only the standard library, including `Decimal` for money. The local API uses FastAPI, Pydantic and Uvicorn. HTTPX and Ruff are development dependencies.
 
-From the repository root, check the lockfile and sync the environment.
+From the repository root, sync the locked dependencies, including Alembic for the migration tests.
 
 ```sh
 uv lock --check
-uv sync --locked
+uv sync --locked --group migrations
+uv pip check
 ```
 
 ### Local API development
 
-The public dashboard is static and runs independently of this local API. `GET /health/live` checks only that the API can respond. It does not connect to [local PostgreSQL](infra/postgres/README.md) or perform business operations.
+The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI currently exposes only `GET /health/live` and its standard documentation. Liveness checks that the API can respond without contacting a database.
 
 ```powershell
 uv run --locked --no-sync uvicorn distri.main:app --host 127.0.0.1 --port 8000
@@ -65,9 +66,15 @@ curl.exe http://127.0.0.1:8000/health/live
 
 Expect HTTP 200 with `{"status": "ok"}`. PowerShell displays the parsed object. Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema](http://127.0.0.1:8000/openapi.json) during development. These endpoints have no authentication. Press Ctrl+C in the server window to stop Uvicorn.
 
+### Local database development
+
+The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optional Docker Compose database and the tools for backend persistence. SQLAlchemy 2.x and Psycopg 3 provide synchronous database access. Pydantic Settings separates application and migration configuration. Alembic manages schema revisions.
+
+FastAPI has no database integration or readiness endpoint yet. The restricted roles, business ORM models and storage of operational records are still planned.
+
 ### Tests and dashboard build
 
-The Python tests exercise the API in memory without a running server or database.
+The Python tests run offline without Docker or a running server. They exercise the API in memory, verify commit and rollback with SQLite, and check the SQL Alembic generates for PostgreSQL.
 
 ```sh
 uv run --locked --no-sync python -m unittest discover -s tests -v
@@ -84,7 +91,7 @@ Run the Worker tests with Node.js 26. They use mocked requests and require no pa
 node --test infra/cloudflare/worker.test.mjs
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) tests inventory balances, closure, HTML escaping, API liveness and Worker request handling on pushes and pull requests targeting `main`. It also runs Ruff, builds the demo and checks the Bicep template by linting and compiling it.
+[GitHub Actions](.github/workflows/checks.yml) runs the Python and Worker tests on pushes and pull requests targeting `main`. It also checks installed dependencies, runs Ruff, builds the demo, and lints and compiles the Bicep template.
 
 ## Current limits
 
