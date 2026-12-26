@@ -39,15 +39,41 @@ The [Cloudflare Worker](infra/cloudflare/README.md) redirects HTTP to HTTPS and 
 
 ## Run and test locally
 
-Use Python 3.12 and uv (CI uses 0.14.0). The generator uses only the standard library, including `Decimal` for money. Ruff is the sole Python development dependency. Run from the repository root.
+Use Python 3.12 and uv (CI uses 0.14.0). The static dashboard generator uses only the standard library, including `Decimal` for money. The local API uses FastAPI, Pydantic and Uvicorn. HTTPX and Ruff are development dependencies.
+
+From the repository root, check the lockfile and sync the environment.
 
 ```sh
 uv lock --check
 uv sync --locked
-uv run --locked python -m unittest discover -s tests -v
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked python build_demo.py
+```
+
+### Local API development
+
+The public dashboard is static and runs independently of this local API. `GET /health/live` checks only that the API can respond. It does not connect to [local PostgreSQL](infra/postgres/README.md) or perform business operations.
+
+```powershell
+uv run --locked --no-sync uvicorn distri.main:app --host 127.0.0.1 --port 8000
+```
+
+In a second PowerShell window, use either command to check liveness.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health/live
+curl.exe http://127.0.0.1:8000/health/live
+```
+
+Expect HTTP 200 with `{"status": "ok"}`. PowerShell displays the parsed object. Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema](http://127.0.0.1:8000/openapi.json) during development. These endpoints have no authentication. Press Ctrl+C in the server window to stop Uvicorn.
+
+### Tests and dashboard build
+
+The Python tests exercise the API in memory without a running server or database.
+
+```sh
+uv run --locked --no-sync python -m unittest discover -s tests -v
+uv run --locked --no-sync ruff check .
+uv run --locked --no-sync ruff format --check .
+uv run --locked --no-sync python build_demo.py
 ```
 
 Open `dist/index.html` in a browser. Use the event buttons or arrow keys to compare states.
@@ -58,7 +84,7 @@ Run the Worker tests with Node.js 26. They use mocked requests and require no pa
 node --test infra/cloudflare/worker.test.mjs
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) tests inventory balances, closure, HTML escaping and Worker request handling on pushes and pull requests targeting `main`. It also runs Ruff, builds the demo and checks the Bicep template by linting and compiling it.
+[GitHub Actions](.github/workflows/checks.yml) tests inventory balances, closure, HTML escaping, API liveness and Worker request handling on pushes and pull requests targeting `main`. It also runs Ruff, builds the demo and checks the Bicep template by linting and compiling it.
 
 ## Current limits
 
