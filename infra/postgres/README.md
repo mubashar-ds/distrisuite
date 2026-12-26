@@ -4,6 +4,8 @@
 The receiving application and public dashboard remain independent of PostgreSQL.
 Use only synthetic data.
 
+For [offline Python development](#python-database-development), skip the Docker setup.
+
 ## Prerequisites
 
 On Windows, use Docker Desktop with WSL 2 and Linux containers, a recent
@@ -114,3 +116,78 @@ index and target platforms with Docker Buildx, then update the digest in
 `compose.yaml`. Validate the configuration and test startup and persistence
 with disposable data before adopting it. Plan a separate database upgrade
 for any major version change.
+
+## Python database development
+
+Run these PowerShell commands from the repository root with Python 3.12 and uv.
+The `migrations` dependency group includes Alembic.
+
+```powershell
+uv sync --locked --group migrations
+uv pip check
+```
+
+| File or directory | Responsibility |
+| --- | --- |
+| [distri/db/config.py](../../distri/db/config.py) | Validate role-specific settings and build SQLAlchemy URLs. |
+| [distri/db/base.py](../../distri/db/base.py) | Share metadata and constraint names across future ORM models. |
+| [distri/db/session.py](../../distri/db/session.py) | Create the synchronous application engine and session factory. |
+| [alembic.ini](../../alembic.ini) | Locate migration scripts and project imports relative to the INI file. |
+| [migrations/env.py](../../migrations/env.py) | Generate SQL offline or use the dedicated migration role online. |
+| [migrations/script.py.mako](../../migrations/script.py.mako) | Generate typed upgrade and downgrade functions. |
+| [migrations/versions/](../../migrations/versions/) | Hold reviewed revisions. History is currently empty. |
+
+### Settings and credentials
+
+Prefix each field with `DISTRI_DB_` for the application or `DISTRI_MIGRATION_DB_`
+for migrations. For example, the two user variables are `DISTRI_DB_USER` and
+`DISTRI_MIGRATION_DB_USER`.
+
+| Field | Default or requirement |
+| --- | --- |
+| `HOST` | `127.0.0.1` |
+| `PORT` | `5433` (1–65535) |
+| `NAME` | `distrisuite` |
+| `USER` | Required. Only `distrisuite_app` for the application or `distrisuite_migrator` for migrations. |
+| `PASSWORD_FILE` | Required. Explicit path to the role's own UTF-8 password file. |
+| `CONNECT_TIMEOUT` | 5 seconds (1–60) |
+
+Pydantic Settings validates these identities. Neither restricted role has been
+provisioned. Each will need separate credentials. Never reuse the bootstrap
+`postgres` account or its password. Do not run online migrations until the
+roles and grants are in place.
+
+Settings do not load `.env` automatically. Only `build_url()` reads the password
+file. SQLAlchemy masks the password in ordinary URL output, but the object
+retains it in memory. Keep URLs and connection parameters out of logs.
+
+### Engines and transactions
+
+The SQLAlchemy 2.x application engine uses Psycopg 3 and connects on first checkout.
+Each engine in each application process can retain five pooled connections and
+open five more during peaks. The pool waits up to 10 seconds for a connection
+and checks reused connections before checkout. The engine owner must dispose
+of it at shutdown.
+
+Use a fresh session per operation. `with session_factory.begin() as session:`
+commits on success, rolls back on failure and closes the session. Online
+migrations use a separate `NullPool` engine and dispose of it even on failure.
+Both engines hide SQL parameters and disable SQL echo.
+
+### Offline inspection and tests
+
+These commands need no running database or credentials. Both Alembic commands
+currently print nothing because there are no revisions or heads.
+
+```powershell
+uv run --locked --no-sync alembic heads
+uv run --locked --no-sync alembic history
+uv run --locked --no-sync python -W error -m unittest discover -s tests -p "test_db*.py" -v
+uv run --locked --no-sync python -W error -m unittest discover -s tests -p "test_migrations.py" -v
+```
+
+In-memory SQLite tests verify commit and rollback. Migration tests generate
+temporary revisions and generate SQL for PostgreSQL without executing it. Mocked
+connections exercise online transaction handling and cleanup. Live PostgreSQL
+authentication, privileges and transaction behavior still need integration
+tests. There are no business models or tables yet.
