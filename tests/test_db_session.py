@@ -91,6 +91,21 @@ class AppEngineTests(TestCase):
             self.assertIs(second.get_bind(), engine)
         self.connect.assert_not_called()
 
+    def test_both_roles_require_scram_in_driver_arguments(self) -> None:
+        self.path.write_bytes(b"synthetic")
+        os.environ["PGREQUIREAUTH"] = "none"
+        for model, user in (
+            (DatabaseSettings, "distrisuite_app"),
+            (MigrationDatabaseSettings, "distrisuite_migrator"),
+        ):
+            with self.subTest(user=user):
+                url = model(user=user, password_file=self.path).build_url()
+                engine = create_engine(url)
+                self.addCleanup(engine.dispose)
+                _, params = engine.dialect.create_connect_args(url)
+                self.assertEqual(params.get("require_auth"), "scram-sha-256")
+        self.connect.assert_not_called()
+
     def test_rejects_wrong_settings_before_password_access(self) -> None:
         migration = MigrationDatabaseSettings(
             user="distrisuite_migrator", password_file=self.path
