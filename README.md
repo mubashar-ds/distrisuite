@@ -51,30 +51,35 @@ uv pip check
 
 ### Local API development
 
-The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI currently exposes only `GET /health/live` and its standard documentation. Liveness checks that the API can respond without contacting a database.
+The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI exposes two health checks and its standard documentation. The API can start without database settings or credentials.
 
 ```powershell
 uv run --locked --no-sync uvicorn distri.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second PowerShell window, use either command to check liveness.
+Check both endpoints from a second PowerShell window.
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health/live
-curl.exe http://127.0.0.1:8000/health/live
+curl.exe -i http://127.0.0.1:8000/health/live
+curl.exe -i http://127.0.0.1:8000/health/ready
 ```
 
-Expect HTTP 200 with `{"status": "ok"}`. PowerShell displays the parsed object. Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema](http://127.0.0.1:8000/openapi.json) during development. These endpoints have no authentication. Press Ctrl+C in the server window to stop Uvicorn.
+| Endpoint | Expected result |
+| --- | --- |
+| `GET /health/live` | HTTP 200 with `{"status":"ok"}` whenever the API can respond. No database access. |
+| `GET /health/ready` | HTTP 200 with `{"status":"ready"}` when the application can authenticate and use the business schema. HTTP 503 with `{"status":"unavailable"}` otherwise, including when settings are missing or logins are disabled. |
+
+Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema](http://127.0.0.1:8000/openapi.json) during development. These endpoints have no authentication. Keep the server on loopback. Press Ctrl+C in the server window to stop Uvicorn.
 
 ### Local database development
 
 The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optional Docker Compose database and the tools for backend persistence. SQLAlchemy 2.x and Psycopg 3 provide synchronous database access. Pydantic Settings separates application and migration configuration. Alembic manages schema revisions.
 
-FastAPI has no database integration or readiness endpoint yet. The restricted roles, business ORM models and storage of operational records are still planned.
+The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests). Release 2 is in progress. Business models, operational revisions and persistent business APIs remain planned.
 
 ### Tests and dashboard build
 
-The Python tests run offline without Docker or a running server. They exercise the API in memory, verify commit and rollback with SQLite, and check the SQL Alembic generates for PostgreSQL.
+The default Python suite runs offline without Docker or a running server. It exercises the API in memory, checks provisioning with synthetic files and mocked external calls, verifies commit and rollback with SQLite, and checks the SQL Alembic generates for PostgreSQL. Live PostgreSQL tests run separately.
 
 ```sh
 uv run --locked --no-sync python -m unittest discover -s tests -v
