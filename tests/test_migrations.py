@@ -89,6 +89,15 @@ class MigrationScriptTests(TestCase):
         self.assertIn("CREATE TABLE SAMPLE", sql)
         self.assertIn("ID SERIAL", sql)
         self.assertIn("PK_SAMPLE", sql)
+        self.assertLess(
+            sql.index("BEGIN;"), sql.index("SET LOCAL ROLE DISTRISUITE_OWNER")
+        )
+        self.assertLess(
+            sql.index("SET LOCAL SEARCH_PATH = DISTRI;"),
+            sql.index("CREATE TABLE SAMPLE"),
+        )
+        self.assertIn("CREATE TABLE DISTRI_META.ALEMBIC_VERSION", sql)
+        self.assertIn("INSERT INTO DISTRI_META.ALEMBIC_VERSION", sql)
 
 
 class OnlineMigrationTests(TestCase):
@@ -131,14 +140,26 @@ class OnlineMigrationTests(TestCase):
                 call.configure(
                     connection=connection.__enter__.return_value,
                     target_metadata=Base.metadata,
+                    version_table_schema="distri_meta",
                 ),
                 call.begin_transaction(),
                 call.begin_transaction().__enter__(),
+                call.execute("SET LOCAL ROLE distrisuite_owner"),
+                call.execute("SET LOCAL search_path = distri"),
                 call.run_migrations(),
                 call.begin_transaction().__exit__(None, None, None),
             ]
         )
         connection.__exit__.assert_called_once_with(None, None, None)
+        self.engine.dispose.assert_called_once_with()
+
+    def test_owner_switch_failure_prevents_migration_and_disposes_engine(self) -> None:
+        self.context.execute.side_effect = PermissionError
+        with self.assertRaises(PermissionError):
+            run_path(ROOT / "migrations/env.py")
+        self.context.run_migrations.assert_not_called()
+        self.context.begin_transaction.return_value.__exit__.assert_called_once()
+        self.engine.connect.return_value.__exit__.assert_called_once()
         self.engine.dispose.assert_called_once_with()
 
     def test_connection_failure_propagates_and_disposes_engine(self) -> None:

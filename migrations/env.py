@@ -11,15 +11,22 @@ from distri.db.config import MigrationDatabaseSettings
 target_metadata = Base.metadata
 
 
+def migrate_as_owner() -> None:
+    with context.begin_transaction():
+        context.execute("SET LOCAL ROLE distrisuite_owner")
+        context.execute("SET LOCAL search_path = distri")
+        context.run_migrations()
+
+
 def run_migrations_offline() -> None:
     context.configure(
         dialect_name="postgresql",
         target_metadata=target_metadata,
+        version_table_schema="distri_meta",
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
-    with context.begin_transaction():
-        context.run_migrations()
+    migrate_as_owner()
 
 
 def run_migrations_online() -> None:
@@ -29,9 +36,12 @@ def run_migrations_online() -> None:
     )
     try:
         with engine.connect() as connection:
-            context.configure(connection=connection, target_metadata=target_metadata)
-            with context.begin_transaction():
-                context.run_migrations()
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                version_table_schema="distri_meta",
+            )
+            migrate_as_owner()
     finally:
         engine.dispose()
 
