@@ -72,7 +72,8 @@ class BusinessSchemaTests(TestCase):
             output_buffer=StringIO(),
         )
         scripts = ScriptDirectory.from_config(config)
-        self.assertEqual(scripts.get_heads(), ["b001"])
+        self.assertEqual(scripts.get_heads(), ["b002"])
+        self.assertEqual(scripts.get_revision("b002").down_revision, "b001")
         self.assertIsNone(scripts.get_revision("b001").down_revision)
         with patch("sqlalchemy.create_engine", side_effect=AssertionError):
             command.upgrade(config, "head", sql=True)

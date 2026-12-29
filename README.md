@@ -51,7 +51,7 @@ uv pip check
 
 ### Local API development
 
-The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI exposes two health checks and its standard documentation. The API can start without database settings or credentials.
+The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI provides two health checks, standard documentation and a [protected purchasing API](infra/postgres/purchasing.md). Startup and liveness need no database or identity-provider settings. Business operations require both.
 
 ```powershell
 uv run --locked --no-sync uvicorn distri.main:app --host 127.0.0.1 --port 8000
@@ -77,7 +77,7 @@ The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optio
 
 The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests).
 
-Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) and first Alembic revision cover purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. The synthetic tests cover INV-104 and a carton order denominated in PKR. The dashboard still uses the offline receiving engine. Operational business APIs are planned for Milestone C.
+Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) covers purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. Milestone C1 adds authorized catalogue reads and atomic purchase invoices under `/api/v1/businesses/{business_id}`. A separate administrative command handles onboarding. Billing never adds physical stock. Receiving, sales and returns endpoints are still planned. The dashboard still uses the offline receiving engine.
 
 ### Tests and dashboard build
 
@@ -98,7 +98,7 @@ Run the Worker tests with Node.js 26. They use mocked requests and require no pa
 node --test infra/cloudflare/worker.test.mjs
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) runs the Python and Worker tests on pushes and pull requests targeting `main`. It also checks installed dependencies, runs Ruff, builds the demo, and lints and compiles the Bicep template.
+[GitHub Actions](.github/workflows/checks.yml) runs offline Python, disposable PostgreSQL 18 and Worker tests on pushes and pull requests targeting `main`. It also checks installed dependencies, runs Ruff, builds the demo, and lints and compiles the Bicep template.
 
 ## Current limits
 

@@ -64,7 +64,7 @@ class Cluster:
             "-l",
             str(self.root / "server.log"),
             "-o",
-            f"-h {HOST} -p {self.port}",
+            f"-h {HOST} -p {self.port}" + (" -k ''" if os.name != "nt" else ""),
             "start",
         )
 

@@ -8,6 +8,9 @@ from psycopg import Error as PsycopgError
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from distri.api.errors import install_errors
+from distri.api.routes import router
+from distri.api.runtime import Database, lifespan
 from distri.db.readiness import database_ready
 
 READINESS_TIMEOUT = 4.0
@@ -25,7 +28,10 @@ class UnavailableResponse(BaseModel):
     status: Literal["unavailable"] = "unavailable"
 
 
-app = FastAPI(title="DistriSuite API", debug=False)
+app = FastAPI(title="DistriSuite API", debug=False, lifespan=lifespan)
+app.state.database = Database()
+install_errors(app)
+app.include_router(router)
 
 
 @app.get(

@@ -12,15 +12,17 @@ from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from distri.db import models as m
-from distri.db.config import DatabaseSettings
+from distri.db.config import DatabaseSettings, MigrationDatabaseSettings
 from distri.db.session import create_app_engine, create_session_factory
 from distri.receiving import replay
 from distri.scenarios import INV_104, INV_PK_001
+from integration.onboarding import close_setup, grant_setup, initial, provision_setup
 from integration.test_postgres import DisposablePostgres
+from scripts.onboard_business import apply
 
 ROOT = Path(__file__).resolve().parents[1]
 SKU = "0000123"
@@ -44,48 +46,28 @@ class BusinessTests(DisposablePostgres):
         command.upgrade(cls.config, "head")
         command.upgrade(cls.config, "head")
 
+        cls.setup_login = provision_setup(cls.cluster)
+        cls.addClassCleanup(close_setup, cls.cluster)
+
     def setUp(self):
         self.engine = create_app_engine(DatabaseSettings())
         self.addCleanup(self.engine.dispose)
+        self.migration = create_engine(
+            MigrationDatabaseSettings().build_url(), hide_parameters=True
+        )
+        self.addCleanup(self.migration.dispose)
         self.business = uuid4()
         self.seed(self.business)
 
     def seed(self, business):
-        with self.cluster.admin() as conn, conn.transaction():
-            conn.execute("SET LOCAL ROLE distrisuite_owner")
-            conn.execute(
-                "INSERT INTO distri.business (business_id,name,time_zone,currency) "
-                "VALUES (%s, %s, 'Asia/Karachi', 'PKR')",
-                (business, "تجارت"),
-            )
-        with self.engine.begin() as conn:
-            conn.execute(
-                m.Warehouse.__table__.insert(),
-                {"business_id": business, "warehouse": "W", "name": "مخزن"},
-            )
-            conn.execute(
-                m.Supplier.__table__.insert(),
-                {"business_id": business, "supplier": "S", "name": "Société"},
-            )
-            conn.execute(
-                m.SKU.__table__.insert(),
-                {
-                    "business_id": business,
-                    "sku": SKU,
-                    "product_name": "حليب",
-                    "base_unit": "piece",
-                },
-            )
-            for pack, factor in (("each", 1), ("carton", 12)):
-                conn.execute(
-                    m.Packaging.__table__.insert(),
-                    {
-                        "business_id": business,
-                        "sku": SKU,
-                        "pack": pack,
-                        "factor": factor,
-                    },
-                )
+        self.assertTrue(apply(initial(business), *self.setup_login))
+
+    @contextmanager
+    def owner(self):
+        # Only migration-level integrity probes need to bypass the new insert denials.
+        with self.migration.begin() as conn:
+            conn.exec_driver_sql("SET LOCAL ROLE distrisuite_owner")
+            yield conn
 
     def add(self, conn, model, **fields):
         conn.execute(
@@ -195,7 +177,7 @@ class BusinessTests(DisposablePostgres):
                 conn.execute(
                     "SELECT version_num FROM distri_meta.alembic_version"
                 ).fetchall(),
-                [("b001",)],
+                [("b002",)],
             )
             objects = conn.execute(
                 "SELECT relname, pg_get_userbyid(relowner) FROM pg_class "
@@ -224,9 +206,10 @@ class BusinessTests(DisposablePostgres):
 
     def check_case(self, case):
         events = []
-        with self.engine.begin() as conn:
-            if case.opening:
+        if case.opening:
+            with self.owner() as conn:
                 self.opening(conn, case.opening)
+        with self.engine.begin() as conn:
             self.invoice(conn, case)
             self.assertEqual(
                 len(self.rows(conn, m.InventoryMovement)), int(bool(case.opening))
@@ -338,6 +321,7 @@ class BusinessTests(DisposablePostgres):
         finally:
             command.upgrade(self.config, "head")
         command.upgrade(self.config, "head")
+        grant_setup(self.cluster)
         command.check(self.config)
 
     def test_grants_are_explicit_and_application_cannot_rewrite_history(self):
@@ -345,7 +329,7 @@ class BusinessTests(DisposablePostgres):
             self.assertEqual(
                 conn.execute(
                     "SELECT DISTINCT pg_get_userbyid(proowner), prosecdef FROM pg_proc "
-                    "WHERE pronamespace = 'distri'::regnamespace"
+                    "WHERE pronamespace = 'distri'::regnamespace AND proname <> 'onboard'"
                 ).fetchall(),
                 [("distrisuite_owner", False)],
             )
@@ -389,10 +373,11 @@ class BusinessTests(DisposablePostgres):
     def test_tenant_foreign_keys_and_scoped_references(self):
         other = uuid4()
         self.seed(other)
-        with self.engine.begin() as conn:
+        with self.owner() as conn:
             self.add(conn, m.Supplier, supplier="private", name="Private")
-            self.invoice(conn)
             self.opening(conn)
+        with self.engine.begin() as conn:
+            self.invoice(conn)
             self.sale(conn, "SO-1", 1)
         self.business = other
         with self.rejected("23503") as conn:
@@ -446,15 +431,18 @@ class BusinessTests(DisposablePostgres):
                 self.receipt(conn, "R", 5, damage)
 
     def test_conversion_versions_and_billed_sku_are_immutable(self):
-        with self.rejected("23514") as conn:
+        with self.assertRaises(IntegrityError) as error, self.owner() as conn:
             self.add(conn, m.Packaging, sku=SKU, pack="each", factor=2)
+        self.assertEqual(error.exception.orig.sqlstate, "23514")
         with self.rejected("23503") as conn:
             self.invoice(conn, INV_PK_001, factor=24)
         with self.engine.begin() as conn:
             self.invoice(conn, INV_PK_001)
+        with self.owner() as conn:
             self.add(conn, m.Packaging, sku=SKU, pack="carton", factor=24)
             self.add(conn, m.SKU, sku="123", product_name="Juice", base_unit="bottle")
             self.add(conn, m.Packaging, sku="123", pack="carton", factor=12)
+        with self.engine.begin() as conn:
             self.receipt(conn, "R", 2, case=INV_PK_001, factor=24)
             (line,) = self.rows(conn, m.SupplierDiscrepancy)
             self.assertEqual(
@@ -495,15 +483,18 @@ class BusinessTests(DisposablePostgres):
             )
 
     def test_idempotency_scope_conflict_and_atomic_rollback(self):
-        with self.engine.begin() as conn:
+        with self.owner() as conn:
             self.opening(conn)
+        with self.engine.begin() as conn:
             self.sale(conn, "O", 1)  # same key in a different operation
         for fields in ({}, {"payload_hash": "b" * 64, "units": 2}):
-            with self.rejected("23505") as conn:
+            with self.assertRaises(IntegrityError) as error, self.owner() as conn:
                 self.opening(conn, ref="different", request_key="O", **fields)
-        with self.rejected("23505") as conn:
+            self.assertEqual(error.exception.orig.sqlstate, "23505")
+        with self.assertRaises(IntegrityError) as error, self.owner() as conn:
             self.opening(conn, ref="extra")
             self.opening(conn, request_key="new")
+        self.assertEqual(error.exception.orig.sqlstate, "23505")
         with self.engine.connect() as conn:
             self.assertEqual(len(self.rows(conn, m.InventoryMovement)), 2)
             self.assertEqual(self.rows(conn, m.StockBalance)[0].sellable, 39)
@@ -529,6 +520,7 @@ class BusinessTests(DisposablePostgres):
         with self.engine.begin() as conn:
             self.invoice(conn)
             self.receipt(conn, "R", 10, 4)
+        with self.owner() as conn:
             self.add(conn, m.Warehouse, warehouse="W2", name="Other")
         with self.rejected("23514") as conn:
             self.sale(conn, "SO-1", 1, "W2")
@@ -579,7 +571,7 @@ class BusinessTests(DisposablePostgres):
             self.assertEqual((second.shortage, second.amount), (3, 8))
 
     def test_concurrent_withdrawals_wait_then_recheck(self):
-        with self.engine.begin() as conn:
+        with self.owner() as conn:
             self.opening(conn, 10)
         self.assert_second_rejected(
             lambda conn: self.sale(conn, "FIRST", 6),
@@ -603,8 +595,9 @@ class BusinessTests(DisposablePostgres):
             self.assertEqual(self.rows(conn, m.InventoryMovement), [])
 
     def test_concurrent_returns_respect_sold_quantity(self):
-        with self.engine.begin() as conn:
+        with self.owner() as conn:
             self.opening(conn, 10)
+        with self.engine.begin() as conn:
             self.sale(conn, "SO-1", 10)
         self.assert_second_rejected(
             lambda conn: self.inspect_return(conn, "R1", 6),

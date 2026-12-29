@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from distri.db.config import DatabaseSettings
 
 
-def create_app_engine(settings: DatabaseSettings) -> Engine:
+def create_app_engine(
+    settings: DatabaseSettings, *, operational: bool = False
+) -> Engine:
     """Build a lazy engine. Pool limits apply per engine in each process.
 
     The caller owns the engine and must dispose of it at shutdown.
@@ -20,7 +22,12 @@ def create_app_engine(settings: DatabaseSettings) -> Engine:
         settings.build_url(),
         pool_size=5,
         max_overflow=5,
-        pool_timeout=10,
+        pool_timeout=3 if operational else 10,
+        connect_args={
+            "options": "-c statement_timeout=4000 -c lock_timeout=1500 -c transaction_timeout=10000 -c timezone=UTC"
+        }
+        if operational
+        else {},
         pool_pre_ping=True,
         hide_parameters=True,
         echo=False,

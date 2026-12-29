@@ -76,3 +76,49 @@ jobs:
 
       - name: Run Worker tests
         run: node --test infra/cloudflare/worker.test.mjs
+
+  postgres-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DISTRI_TEST_PG_BIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+
+      - name: Install PostgreSQL 18 tools without creating a system cluster
+        run: |
+          set -euo pipefail
+          key=/usr/share/keyrings/distri-pgdg.asc
+          sudo curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+          gpg --show-keys --with-colons "$key" | grep -F ':B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:'
+          echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/distri-pgdg.list
+          sudo mkdir -p /etc/postgresql-common
+          echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          for tool in postgres initdb pg_ctl; do
+            "$DISTRI_TEST_PG_BIN/$tool" --version | grep -E 'PostgreSQL\) 18\.'
+          done
+      - name: Sync locked dependencies
+        run: uv sync --locked --group migrations
+      - name: Exercise isolated clusters and reject missing or skipped coverage
+        run: |
+          uv run --locked --no-sync python -W error - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover("integration")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 46:
+              raise SystemExit("Incomplete PostgreSQL integration coverage")
+          PY

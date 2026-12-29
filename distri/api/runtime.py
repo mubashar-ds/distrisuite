@@ -1,0 +1,105 @@
+"""Process-local, lazy synchronous database access."""
+
+from contextlib import asynccontextmanager
+from threading import Lock
+
+from fastapi import FastAPI, Request
+from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import sessionmaker
+
+from distri.api.errors import Problem
+from distri.db.config import DatabaseSettings
+from distri.db.session import create_app_engine, create_session_factory
+
+# Run as the connected login inside each business transaction, including
+# fresh sessions used for retries. No access to the migration schema is needed.
+_CAPABILITIES = text("""
+    SELECT current_database() = 'distrisuite'
+       AND session_user = 'distrisuite_app' AND current_user = session_user
+       AND current_setting('transaction_isolation') = 'read committed'
+       AND has_schema_privilege('distri','USAGE')
+       AND NOT has_schema_privilege('distri','CREATE')
+       AND NOT pg_has_role(current_user,'distrisuite_owner','MEMBER')
+       AND NOT has_function_privilege('distri.onboard(jsonb)','EXECUTE')
+       AND EXISTS (
+           SELECT FROM pg_proc WHERE oid = 'distri.onboard(jsonb)'::regprocedure
+             AND proowner = 'distrisuite_owner'::regrole AND prosecdef
+       )
+       AND NOT has_column_privilege('distri.business','onboarding_hash','SELECT')
+       AND NOT EXISTS (
+           SELECT FROM (VALUES ('business'),('warehouse'),('supplier'),('sku'),
+                               ('packaging'),('opening_stock')) AS admin(rel)
+           WHERE has_any_column_privilege('distri.' || rel,'INSERT,UPDATE,REFERENCES')
+              OR has_table_privilege('distri.' || rel,'DELETE,TRUNCATE,TRIGGER')
+       )
+       AND NOT EXISTS (
+           SELECT FROM (VALUES ('warehouse'),('supplier'),('sku'),('packaging'),
+                               ('purchase_invoice'),('invoice_line')) AS required(rel)
+           WHERE NOT has_table_privilege('distri.' || rel,'SELECT')
+       )
+       AND NOT EXISTS (
+           SELECT FROM (VALUES
+             ('purchase_invoice', ARRAY['business_id','invoice_ref','supplier','currency',
+                'line_count','actor','request_key','payload_hash']),
+             ('invoice_line', ARRAY['business_id','invoice_ref','line_no','sku',
+                'pack','factor','packs','unit_price'])
+           ) AS writable(rel, columns), unnest(columns) AS field(col)
+           WHERE NOT has_column_privilege('distri.' || rel, col, 'INSERT')
+       )
+       AND EXISTS (
+           SELECT FROM pg_attribute WHERE attrelid='distri.invoice_line'::regclass
+             AND attname='units' AND attgenerated='s' AND NOT attisdropped
+       )
+""")
+
+
+def verify_contract(session, transaction, connection):
+    try:
+        compatible = connection.scalar(_CAPABILITIES)
+    except SQLAlchemyError:
+        raise Problem(503, "DATABASE_UNAVAILABLE") from None
+    if compatible is not True:
+        raise Problem(503, "DATABASE_UNAVAILABLE")
+
+
+def build_engine() -> Engine:
+    return create_app_engine(DatabaseSettings(), operational=True)
+
+
+class Database:
+    def __init__(self):
+        self.lock = Lock()
+        self.factory: sessionmaker | None = None
+        self.engine: Engine | None = None
+
+    def sessions(self) -> sessionmaker:
+        with self.lock:
+            if self.factory is None:
+                self.engine = build_engine()
+                self.factory = create_session_factory(self.engine)
+                event.listen(self.factory, "after_begin", verify_contract)
+            return self.factory
+
+    def dispose(self):
+        with self.lock:
+            if self.engine is not None:
+                self.engine.dispose()
+                self.engine = None
+                self.factory = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    database = app.state.database
+    try:
+        yield
+    finally:
+        database.dispose()
+
+
+def sessions(request: Request) -> sessionmaker:
+    try:
+        return request.app.state.database.sessions()
+    except (ValueError, OSError, SQLAlchemyError):
+        raise Problem(503, "DATABASE_UNAVAILABLE") from None
