@@ -1,4 +1,4 @@
-"""Shared metadata for future SQLAlchemy models."""
+"""Shared metadata for SQLAlchemy business tables."""
 
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase

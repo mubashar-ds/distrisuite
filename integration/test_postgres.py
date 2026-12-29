@@ -136,7 +136,7 @@ class Cluster:
 
 
 @skipUnless(BIN, "Set DISTRI_TEST_PG_BIN to a trusted PostgreSQL 18 bin directory")
-class PostgreSQLTests(TestCase):
+class DisposablePostgres(TestCase):
     @classmethod
     def setUpClass(cls):
         env = {
@@ -158,6 +158,8 @@ class PostgreSQLTests(TestCase):
             cls.cluster.stop()
         cls.temp.cleanup()
 
+
+class PostgreSQLTests(DisposablePostgres):
     def test_restricted_scram_authentication(self):
         for settings in (DatabaseSettings(), MigrationDatabaseSettings()):
             with self.subTest(user=settings.user):

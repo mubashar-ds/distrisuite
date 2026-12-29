@@ -125,7 +125,11 @@ class OnlineMigrationTests(TestCase):
         self.engine = self.create.return_value
 
     def test_online_migration_uses_dedicated_engine_and_transaction(self) -> None:
-        run_path(ROOT / "migrations/env.py")
+        include_name = run_path(ROOT / "migrations/env.py")["include_name"]
+        self.assertTrue(include_name("distri", "schema", {}))
+        self.assertTrue(include_name("sku", "table", {"schema_name": "distri"}))
+        for schema in (None, "public", "distri_meta", "unrelated"):
+            self.assertFalse(include_name(schema, "schema", {}))
         self.settings.assert_called_once_with()
         url = self.create.call_args.args[0]
         self.assertIsInstance(url, URL)
@@ -140,6 +144,8 @@ class OnlineMigrationTests(TestCase):
                 call.configure(
                     connection=connection.__enter__.return_value,
                     target_metadata=Base.metadata,
+                    include_schemas=True,
+                    include_name=include_name,
                     version_table_schema="distri_meta",
                 ),
                 call.begin_transaction(),
