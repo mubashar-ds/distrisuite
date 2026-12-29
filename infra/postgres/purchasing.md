@@ -1,8 +1,7 @@
 # Authorized purchasing and onboarding
 
 C1 records supplier bills. **Posting an invoice never changes physical stock.**
-Opening inventory belongs to initial setup. Physical deliveries, closure,
-sales and return inspection are outside this HTTP package.
+Opening inventory belongs to initial setup. See [receiving and reconciliation](receiving.md) for physical deliveries, closure and stock. Sales and return inspection APIs remain planned.
 
 ## Running the application
 
@@ -19,8 +18,24 @@ revision `b002` in an authorized migration context before accepting traffic.
 After authorization the application also checks each actual business transaction,
 including retries and reconciliation. It verifies the database and role, the
 owner-defined onboarding function, protected fingerprint, generated units,
-catalogue reads, purchasing grants and absence of administrative writes or
-setup execution rights. Missing capabilities and drift return a generic 503.
+catalogue reads, purchasing and receiving grants, projection access, posting
+triggers and absence of administrative writes or setup execution rights.
+
+Business transactions require `READ COMMITTED` and
+`session_replication_role = origin`. A trigger can be enabled in the catalogue
+while a session bypasses it. The application checks the active session on
+each attempt and rejects both `replica` and `local`. It never changes the
+setting or repairs grants. Missing capabilities and drift return HTTP 503
+with `DATABASE_UNAVAILABLE`.
+
+The application rejects effective `UPDATE` or `REFERENCES` on any column
+and `DELETE`, `TRUNCATE` or `TRIGGER` on purchase invoices, receipts,
+sales, their lines, delivery closures and customer returns. This includes
+rights obtained through other roles or `PUBLIC`. PostgreSQL supplies
+`posted_at`. Even a table-wide insert grant on a posting header would let
+the application choose that time and fails the check. Line inserts remain
+permitted. Opening stock stays read-only after setup.
+
 This check uses effective privileges without reading Alembic history. It
 does not certify a particular cluster or inspect all DDL. Health checks remain
 independent and startup never runs migrations.
@@ -216,7 +231,10 @@ digits, dots, underscores, hyphens or colons. Example key `purchase-inv-pk-001`.
 }
 ```
 
-The result has one line with 1,200 generated billed units and a total of
+**Pre-release C1 contract correction.** The response field `lines[].units` now
+always uses a decimal integer string, including ordinary quantities. Convert
+with `BigInt` in JavaScript. Input packs and factors remain JSON integers.
+The result has one line with `"units": "1200"` and a total of
 `"600000.0000"` PKR. It creates zero physical movements. Missing quantities
 remain pending until a future explicit closure. No supplier claim is created.
 

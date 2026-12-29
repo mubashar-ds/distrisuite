@@ -133,7 +133,7 @@ before adding a materialized balance or additional indexes.
 - Every foreign key carries `business_id`. This protects reference integrity.
   The shared database role can still read across businesses and select a tenant
   on insert. C1 verifies the actor and scopes catalogue and invoice requests
-  to the permitted business, with warehouse filtering on warehouse lists. Evaluate row
+  to the permitted business, with warehouse filtering on warehouse lists. [C2](receiving.md) scopes receipts and stock to assigned warehouses and reserves closure and reconciliation for business-wide grants. Evaluate row
   security before hosting mutually untrusted tenants. Database owners remain
   privileged. The audit evidence is append-only under the application role.
 
@@ -180,5 +180,4 @@ Business interviews still need to validate packaging, currencies, warehouse
 practices and supplier claims. The invoice line remains a stable link for
 future claims. Pending inspections, corrections, releases from hold, transfers,
 fractional stock, tax, exchange rates, settlement and accounting integrations
-are outside this revision. Purchasing is implemented in C1. Receiving, sales
-and returns endpoints remain in C2 and C3. Release acceptance belongs to D.
+are outside this revision. Purchasing is implemented in C1. C2 covers receiving and reconciliation. Sales and return posting endpoints remain in C3. Release acceptance belongs to D.
