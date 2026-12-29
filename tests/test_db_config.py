@@ -31,7 +31,9 @@ class DatabaseSettingsTests(TestCase):
         self.assertEqual(
             (url.host, url.port, url.database), ("127.0.0.1", 5433, "distrisuite")
         )
-        self.assertEqual(url.query, {"connect_timeout": "5"})
+        self.assertEqual(
+            url.query, {"connect_timeout": "5", "require_auth": "scram-sha-256"}
+        )
 
     def test_environment_prefixes_are_independent(self) -> None:
         migration_path = self.path.with_name("migration.txt")
@@ -58,7 +60,9 @@ class DatabaseSettingsTests(TestCase):
         self.assertEqual(
             (url.host, url.port, url.database), ("localhost", 5435, "migration_test")
         )
-        self.assertEqual(url.query, {"connect_timeout": "12"})
+        self.assertEqual(
+            url.query, {"connect_timeout": "12", "require_auth": "scram-sha-256"}
+        )
 
     def test_each_role_requires_its_own_user_and_password_file(self) -> None:
         for model, user, other in (

@@ -1,13 +1,28 @@
 """DistriSuite FastAPI application."""
 
+import asyncio
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from psycopg import Error as PsycopgError
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+
+from distri.db.readiness import database_ready
+
+READINESS_TIMEOUT = 4.0
 
 
 class LivenessResponse(BaseModel):
     status: Literal["ok"]
+
+
+class ReadyResponse(BaseModel):
+    status: Literal["ready"] = "ready"
+
+
+class UnavailableResponse(BaseModel):
+    status: Literal["unavailable"] = "unavailable"
 
 
 app = FastAPI(title="DistriSuite API", debug=False)
@@ -22,3 +37,28 @@ app = FastAPI(title="DistriSuite API", debug=False)
 )
 async def liveness() -> LivenessResponse:
     return LivenessResponse(status="ok")
+
+
+@app.get(
+    "/health/ready",
+    response_model=ReadyResponse,
+    responses={503: {"model": UnavailableResponse}},
+    tags=["Health"],
+    summary="Check application access to PostgreSQL",
+)
+async def readiness(response: Response) -> ReadyResponse | Response:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        async with asyncio.timeout(READINESS_TIMEOUT):
+            ready = await asyncio.to_thread(database_ready)
+    except (OSError, ValueError, RuntimeError, SQLAlchemyError, PsycopgError):
+        # Driver and settings diagnostics can contain private connection details.
+        ready = False
+    if ready:
+        return ReadyResponse()
+    return Response(
+        UnavailableResponse().model_dump_json(),
+        status_code=503,
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )

@@ -69,7 +69,10 @@ class _DatabaseSettings(BaseSettings):
             host=self.host,
             port=self.port,
             database=self.name,
-            query={"connect_timeout": str(self.connect_timeout)},
+            query={
+                "connect_timeout": str(self.connect_timeout),
+                "require_auth": "scram-sha-256",
+            },
         )
 
 
