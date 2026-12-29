@@ -75,7 +75,9 @@ Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema
 
 The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optional Docker Compose database and the tools for backend persistence. SQLAlchemy 2.x and Psycopg 3 provide synchronous database access. Pydantic Settings separates application and migration configuration. Alembic manages schema revisions.
 
-The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests). Release 2 is in progress. Business models, operational revisions and persistent business APIs remain planned.
+The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests).
+
+Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) and first Alembic revision cover purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. The synthetic tests cover INV-104 and a carton order denominated in PKR. The dashboard still uses the offline receiving engine. Operational business APIs are planned for Milestone C.
 
 ### Tests and dashboard build
 

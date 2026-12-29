@@ -96,13 +96,12 @@ transaction. Never run it directly.
 | `postgres` | Bootstrap administrator and database owner. |
 | `distrisuite_owner` | Permanent `NOLOGIN` owner of `distri` (business objects) and `distri_meta` (migration metadata). |
 | `distrisuite_migrator` | `CONNECT`, with permission to explicitly `SET ROLE distrisuite_owner`. No automatic inheritance or membership administration. |
-| `distrisuite_app` | `CONNECT` and `USAGE` on `distri` only among the managed schemas. No owner membership, schema creation or table grants. |
+| `distrisuite_app` | `CONNECT` and `USAGE` on `distri` only among the managed schemas. No owner membership or schema creation. Revision `b001` adds [specific read and insert permissions](business-model.md#access-and-isolation). |
 
 Bootstrap revokes `PUBLIC` connect and temporary privileges on this database
 and all `PUBLIC` privileges on the two managed schemas. Roles are cluster-wide.
 Use a dedicated development cluster. Schema usage alone grants no access to
-table data. Grant access to individual business objects deliberately in future
-reviewed migrations.
+table data. Keep each new grant specific to reviewed objects in its migration.
 
 ### Before enabling logins
 
@@ -277,7 +276,7 @@ uv pip check
 | [alembic.ini](../../alembic.ini) | Locate migration scripts and project imports relative to the INI file. |
 | [migrations/env.py](../../migrations/env.py) | Generate SQL offline or use the dedicated migration role online. |
 | [migrations/script.py.mako](../../migrations/script.py.mako) | Generate typed upgrade and downgrade functions. |
-| [migrations/versions/](../../migrations/versions/) | Hold reviewed revisions. History is currently empty. |
+| [migrations/versions/](../../migrations/versions/) | Starts with [b001](../../migrations/versions/b001_business_model.py). See the [model and migration guide](business-model.md). |
 
 ### Settings and credentials
 
@@ -353,12 +352,13 @@ they can end the transaction that supplies the role and schema.
 
 ### Offline inspection and tests
 
-These commands need no running database or credentials. Both Alembic commands
-currently print nothing because there are no revisions or heads.
+These commands need no running database or credentials. Expect a single head
+and a history starting at `b001`.
 
 ```powershell
 uv run --locked --no-sync alembic heads
 uv run --locked --no-sync alembic history
+uv run --locked --no-sync alembic upgrade head --sql
 uv run --locked --no-sync python -W error -m unittest discover -s tests -p "test_db*.py" -v
 uv run --locked --no-sync python -W error -m unittest discover -s tests -p "test_migrations.py" -v
 ```
@@ -367,8 +367,8 @@ The database suite includes offline provisioning tests using temporary
 fixtures and mocked Docker, Git and PostgreSQL calls. It never provisions
 a live cluster. In-memory SQLite tests verify commit and rollback. Migration tests generate
 temporary revisions and generate SQL for PostgreSQL without executing it. Mocked
-connections exercise online transaction handling and cleanup. There are no
-business models or project revisions yet.
+connections exercise online transaction handling and cleanup. Offline model
+tests also verify tenant keys, revision SQL and the two receiving scenarios.
 
 ### Isolated PostgreSQL tests
 
@@ -394,6 +394,9 @@ The tests exercise bootstrap rollback and repeat execution, login assignment,
 both restricted identities, denied operations, commit and rollback, role
 switching, and an isolated Alembic revision applied twice. They also check
 privilege drift, PostgreSQL query cancellation, and API failure and recovery
-across a real stop and restart. Teardown stops the temporary server before
-removing its directory. The suite does not exercise the Compose CLI, real
-credential ACLs or an operational migration.
+across a real stop and restart. [Business tests](../../integration/test_business_model.py)
+use a separate fresh cluster for the actual revision, including a destructive
+downgrade, model comparison, authorization checks, concurrent transactions
+and recovery after restart. Teardown stops each temporary server before
+removing its directory. The suite does not exercise the Compose CLI or real
+credential ACLs.
