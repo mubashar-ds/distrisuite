@@ -198,7 +198,7 @@ class DatabaseIndependenceTests(IsolatedAsyncioTestCase):
             env["SystemRoot"] = os.environ["SystemRoot"]
         code = (
             "from distri.main import app\n"
-            "assert any(route.path == '/health/live' for route in app.routes)"
+            "assert 'get' in app.openapi()['paths']['/health/live']"
         )
         subprocess.run(
             [sys.executable, "-B", "-W", "error", "-c", code],
