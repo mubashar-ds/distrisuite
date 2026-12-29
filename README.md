@@ -77,11 +77,11 @@ The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optio
 
 The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests).
 
-Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) covers purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. Milestone C1 adds authorized catalogue reads and atomic purchase invoices under `/api/v1/businesses/{business_id}`. A separate administrative command handles onboarding. Billing never adds physical stock. Receiving, sales and returns endpoints are still planned. The dashboard still uses the offline receiving engine.
+Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) covers purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. Milestone C1 adds authorized catalogue reads and atomic purchase invoices under `/api/v1/businesses/{business_id}`. A separate administrative command handles onboarding. Billing never adds physical stock. [Receiving and reconciliation](infra/postgres/receiving.md) adds physical receipts, explicit closure, stock history and supplier exposure. Sales and return posting APIs are planned for C3. The dashboard still uses the offline receiving engine.
 
 ### Tests and dashboard build
 
-The default Python suite runs offline without Docker or a running server. It exercises the API in memory, checks provisioning with synthetic files and mocked external calls, verifies commit and rollback with SQLite, and checks the SQL Alembic generates for PostgreSQL. Live PostgreSQL tests run separately.
+Install Node.js 26 on PATH for the browser quantity contract test and Worker suite. The default Python suite runs offline without Docker or a running server. It exercises the API in memory, checks provisioning with synthetic files and mocked external calls, verifies commit and rollback with SQLite, and checks the SQL Alembic generates for PostgreSQL. Live PostgreSQL tests run separately.
 
 ```sh
 uv run --locked --no-sync python -m unittest discover -s tests -v

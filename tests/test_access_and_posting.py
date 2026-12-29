@@ -199,7 +199,84 @@ class SecurityTests(IsolatedAsyncioTestCase):
             self.assertNotIn("private-input", response.text)
             self.assertEqual(set(response.json()["error"]), {"code", "request_id"})
 
-    async def test_openapi_protects_seven_operations_and_preserves_health(self):
+    async def test_c1_permissions_never_imply_receiving(self):
+        for path in ("receiving-lines", "reconciliation"):
+            response = await self.client.get(
+                self.path + "/INV/" + path, headers=self.issuer.headers()
+            )
+            self.assertEqual(response.status_code, 403)
+        for path in ("closure", "receipts"):
+            for headers, status in (({}, 401), (self.issuer.headers(), 403)):
+                result = await self.client.post(
+                    self.path + "/INV/" + path, json={}, headers=headers
+                )
+                self.assertEqual(result.status_code, status)
+        self.db.assert_not_called()
+
+    async def test_movement_filters_reject_non_iso_input_before_sql(self):
+        path = f"/api/v1/businesses/{self.tenant}/inventory/movements"
+        grant = self.issuer.policy["subjects"]["buyer"]["businesses"][str(self.tenant)]
+        headers = self.issuer.headers()
+        factory = Mock()
+        with (
+            patch.dict(grant, operations=["movements:read"]),
+            patch.dict(os.environ, self.issuer.environment),
+            patch.object(app.state.database, "sessions", return_value=factory),
+        ):
+            for field in ("start", "end"):
+                for value in (
+                    "0",
+                    "-1700000000",
+                    "1700000000.5",
+                    "1700000000000",
+                    "20261230",
+                    "20261230T090000Z",
+                    "2026-12-30",
+                    "2026-12-30T09:00:00",
+                    "2026-02-29T09:00:00Z",
+                    "2026-12-30T24:00:00Z",
+                    "2026-12-30T09:00:00+24:00",
+                    "2026-12-30T09:00:00+01:60",
+                    "2026-12-30T09:00:00.1234567Z",
+                    "2026-12-30T09:00:00Zextra",
+                ):
+                    with self.subTest(field=field, value=value):
+                        response = await self.client.get(
+                            path, params={field: value}, headers=headers
+                        )
+                        self.assertEqual(response.status_code, 422, response.text)
+                        self.assertEqual(
+                            response.json()["error"]["code"], "INVALID_INPUT"
+                        )
+            factory.begin.assert_not_called()
+
+    async def test_receiving_openapi(self):
+        spec = (await self.client.get("/openapi.json")).json()
+        for name, fields in {
+            "BilledLine": ["units"],
+            "Balance": ["sellable", "held", "on_site"],
+            "Movement": ["sellable_delta", "held_delta"],
+            "IncomingLine": ["damaged"],
+            "ExposureLine": ["outstanding", "confirmed_shortage", "potential_exposure"],
+        }.items():
+            for field in fields:
+                self.assertEqual(
+                    spec["components"]["schemas"][name]["properties"][field]["type"],
+                    "string",
+                )
+        for action in ("receipts", "closure"):
+            post = spec["paths"][
+                "/api/v1/businesses/{business_id}/purchase-invoices/{ref}/" + action
+            ]["post"]
+            self.assertTrue({"200", "201", "409", "503"} <= post["responses"].keys())
+            self.assertTrue(
+                any(
+                    p["name"] == "Idempotency-Key" and p["required"]
+                    for p in post["parameters"]
+                )
+            )
+
+    async def test_openapi_protects_all_operations_and_preserves_health(self):
         spec = (await self.client.get("/openapi.json")).json()
         secured = [
             operation
@@ -207,7 +284,7 @@ class SecurityTests(IsolatedAsyncioTestCase):
             if path.startswith("/api/v1/")
             for operation in methods.values()
         ]
-        self.assertEqual(len(secured), 7)
+        self.assertEqual(len(secured), 15)
         for operation in secured:
             self.assertEqual(operation["security"], [{"HTTPBearer": []}])
             self.assertTrue(
@@ -305,7 +382,7 @@ class PostingTests(TestCase):
         with (
             patch.object(purchasing, "replay", return_value=None),
             patch.object(purchasing, "write", return_value="document"),
-            patch("distri.services.purchasing.time.sleep"),
+            patch("distri.services.posting.time.sleep"),
         ):
             self.attempts = attempts
             return purchasing.post(factory, self.access, self.command, "K", "request")
@@ -336,7 +413,7 @@ class PostingTests(TestCase):
             ("23505", [0, 13]),
         ]:
             with (
-                patch.object(purchasing.time, "monotonic", side_effect=times),
+                patch.object(purchasing.posting.time, "monotonic", side_effect=times),
                 self.assertRaises(Problem) as exc,
             ):
                 self.attempt([state, "success"], "pk_purchase_invoice")

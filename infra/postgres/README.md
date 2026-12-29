@@ -403,3 +403,11 @@ credential ACLs. The [purchasing suite](../../integration/test_purchasing_api.py
 starts a third temporary cluster, drives FastAPI through its lifespan, verifies
 onboarding and permission denials, races duplicate invoices and exercises
 commit failure and server recovery. CI treats skipped live coverage as failure.
+
+The [receiving suite](../../integration/test_receiving_api.py) uses a fourth
+disposable cluster for receipt races, closure, stock history, authorization
+and filtered supplier reports. It exercises non-origin sessions and unexpected
+table and column grants only on that temporary cluster, then verifies recovery
+and unchanged stock. It also checks movement bounds at microsecond precision.
+CI requires at least 64 live tests, including 18 receiving tests, with no skips.
+See the [workflow and API examples](receiving.md).

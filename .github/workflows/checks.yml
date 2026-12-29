@@ -27,6 +27,11 @@ jobs:
           version: '0.14.0'
           enable-cache: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
       - name: Verify lockfile
         run: uv lock --check
       - name: Sync locked dependencies
@@ -37,8 +42,19 @@ jobs:
         run: uv run --locked --no-sync ruff check .
       - name: Check formatting
         run: uv run --locked --no-sync ruff format --check .
-      - name: Run tests
-        run: uv run --locked --no-sync python -m unittest discover -s tests -v
+      - name: Run offline tests and require movement filter coverage
+        run: |
+          uv run --locked --no-sync python - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover("tests")
+          access = unittest.defaultTestLoader.loadTestsFromName("test_access_and_posting")
+          if access.countTestCases() < 17:
+              raise SystemExit("Missing mandatory access and posting coverage")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 113:
+              raise SystemExit("Incomplete offline coverage")
+          PY
       - name: Build demo
         run: uv run --locked --no-sync python build_demo.py
 
@@ -118,7 +134,13 @@ jobs:
           import unittest
 
           suite = unittest.defaultTestLoader.discover("integration")
+          minimum = {"test_postgres": 10, "test_business_model": 18,
+                     "test_purchasing_api": 18, "test_receiving_api": 18}
+          for module, count in minimum.items():
+              cases = unittest.defaultTestLoader.loadTestsFromName(module)
+              if cases.countTestCases() < count:
+                  raise SystemExit(f"Missing mandatory coverage in {module}")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 46:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 64:
               raise SystemExit("Incomplete PostgreSQL integration coverage")
           PY

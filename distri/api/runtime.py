@@ -18,6 +18,7 @@ _CAPABILITIES = text("""
     SELECT current_database() = 'distrisuite'
        AND session_user = 'distrisuite_app' AND current_user = session_user
        AND current_setting('transaction_isolation') = 'read committed'
+       AND current_setting('session_replication_role') = 'origin'
        AND has_schema_privilege('distri','USAGE')
        AND NOT has_schema_privilege('distri','CREATE')
        AND NOT pg_has_role(current_user,'distrisuite_owner','MEMBER')
@@ -35,20 +36,48 @@ _CAPABILITIES = text("""
        )
        AND NOT EXISTS (
            SELECT FROM (VALUES ('warehouse'),('supplier'),('sku'),('packaging'),
-                               ('purchase_invoice'),('invoice_line')) AS required(rel)
+                               ('purchase_invoice'),('invoice_line'),('receipt'),('receipt_line'),
+                               ('delivery_closure'),('inventory_movement'),('stock_balance'),
+                               ('supplier_discrepancy'),('opening_stock'),('sale'),('sale_line'),
+                               ('customer_return')) AS required(rel)
            WHERE NOT has_table_privilege('distri.' || rel,'SELECT')
        )
        AND NOT EXISTS (
            SELECT FROM (VALUES
              ('purchase_invoice', ARRAY['business_id','invoice_ref','supplier','currency',
                 'line_count','actor','request_key','payload_hash']),
+             ('receipt', ARRAY['business_id','receipt_ref','invoice_ref','warehouse',
+                'line_count','actor','request_key','payload_hash']),
+             ('receipt_line', ARRAY['business_id','receipt_ref','invoice_ref','invoice_line_no',
+                'line_no','sku','pack','packs','factor','damaged','batch','expires_on']),
+             ('delivery_closure', ARRAY['business_id','invoice_ref','actor','request_key','payload_hash']),
              ('invoice_line', ARRAY['business_id','invoice_ref','line_no','sku',
                 'pack','factor','packs','unit_price'])
            ) AS writable(rel, columns), unnest(columns) AS field(col)
            WHERE NOT has_column_privilege('distri.' || rel, col, 'INSERT')
        )
-       AND EXISTS (
-           SELECT FROM pg_attribute WHERE attrelid='distri.invoice_line'::regclass
+       AND NOT EXISTS (
+           SELECT FROM (VALUES ('purchase_invoice'),('invoice_line'),('receipt'),
+                               ('receipt_line'),('delivery_closure'),('sale'),
+                               ('sale_line'),('customer_return')) AS facts(rel)
+           WHERE has_any_column_privilege('distri.' || rel,'UPDATE,REFERENCES')
+              OR has_table_privilege('distri.' || rel,'DELETE,TRUNCATE,TRIGGER')
+       )
+       AND NOT EXISTS (
+           SELECT FROM (VALUES ('purchase_invoice'),('receipt'),('delivery_closure'),
+                               ('sale'),('customer_return')) AS postings(rel)
+           WHERE has_column_privilege('distri.' || rel,'posted_at','INSERT')
+       )
+       AND 3 = (
+           SELECT count(*) FROM pg_trigger
+           WHERE (tgrelid, tgname) IN (
+             ('distri.receipt_line'::regclass,'guard_receipt_line'),
+             ('distri.delivery_closure'::regclass,'guard_delivery_closure'),
+             ('distri.receipt'::regclass,'complete_receipt'))
+             AND tgenabled IN ('A','O')
+       )
+       AND 2 = (
+           SELECT count(*) FROM pg_attribute WHERE attrelid IN ('distri.invoice_line'::regclass,'distri.receipt_line'::regclass)
              AND attname='units' AND attgenerated='s' AND NOT attisdropped
        )
 """)
