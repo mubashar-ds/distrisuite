@@ -1,4 +1,4 @@
-"""Explicit public fields for C1. Money travels as decimal text."""
+"""Explicit public fields for purchasing and receiving. Money travels as decimal text."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -78,13 +78,21 @@ class Purchase(Contract):
     lines: list[PurchaseLine] = Field(min_length=1, max_length=200)
 
 
-class BilledLine(Contract):
+Quantity = Annotated[
+    str, Field(pattern=r"^(0|[1-9][0-9]*)$", examples=["4611686014132420609"])
+]
+
+
+class ReceivingLine(Contract):
     line_no: int
     sku: str
     pack: str
     factor: int
     packs: int
-    units: int
+    units: Quantity
+
+
+class BilledLine(ReceivingLine):
     unit_price: str
 
 

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from distri.api.errors import install_errors
+from distri.api.receiving import router as receiving_router
 from distri.api.routes import router
 from distri.api.runtime import Database, lifespan
 from distri.db.readiness import database_ready
@@ -32,6 +33,7 @@ app = FastAPI(title="DistriSuite API", debug=False, lifespan=lifespan)
 app.state.database = Database()
 install_errors(app)
 app.include_router(router)
+app.include_router(receiving_router)
 
 
 @app.get(

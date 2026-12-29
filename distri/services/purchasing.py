@@ -1,33 +1,24 @@
 """Complete, immutable purchase documents. Each attempt owns its transaction."""
 
-import hashlib
-import json
-import logging
-import random
-import time
 from decimal import Decimal, localcontext
 from uuid import UUID
 
 from sqlalchemy import insert, select, tuple_
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from distri.api.auth import Access
 from distri.api.contracts import BilledLine, Invoice, Purchase
 from distri.api.errors import Problem
 from distri.db.models import InvoiceLine, Packaging, PurchaseInvoice, Supplier
-
-log = logging.getLogger("distri.operations")
+from distri.services import posting
 
 
 def digest(business: UUID, command: Purchase) -> str:
     payload = command.model_dump()
     for line in payload["lines"]:
         line["unit_price"] = format(Decimal(line["unit_price"]), ".4f")
-    canonical = json.dumps(
-        ["purchase.v1", str(business), payload], sort_keys=True, separators=(",", ":")
-    )
-    return hashlib.sha256(canonical.encode()).hexdigest()
+    return posting.digest("purchase.v1", business, payload)
 
 
 def document(session: Session, business: UUID, ref: str) -> Invoice:
@@ -53,7 +44,7 @@ def document(session: Session, business: UUID, ref: str) -> Invoice:
                     pack=row.pack,
                     factor=row.factor,
                     packs=row.packs,
-                    units=row.units,
+                    units=str(row.units),
                     unit_price=format(row.unit_price, ".4f"),
                 )
             )
@@ -96,13 +87,8 @@ def replay(
     return document(session, access.business_id, previous.invoice_ref)
 
 
-def write(
-    session: Session, access: Access, command: Purchase, key: str, fingerprint: str
-) -> Invoice:
-    business = access.business_id
-    if session.get(Supplier, (business, command.supplier)) is None:
-        raise Problem(422, "INVALID_SUPPLIER")
-    packages = {(line.sku, line.pack, line.factor) for line in command.lines}
+def validate_packaging(session, business, lines):
+    packages = {(line.sku, line.pack, line.factor) for line in lines}
     fields = (Packaging.sku, Packaging.pack, Packaging.factor)
     matches = session.execute(
         select(*fields).where(
@@ -111,6 +97,15 @@ def write(
     )
     if {tuple(row) for row in matches} != packages:
         raise Problem(422, "INVALID_PACKAGING")
+
+
+def write(
+    session: Session, access: Access, command: Purchase, key: str, fingerprint: str
+) -> Invoice:
+    business = access.business_id
+    if session.get(Supplier, (business, command.supplier)) is None:
+        raise Problem(422, "INVALID_SUPPLIER")
+    validate_packaging(session, business, command.lines)
     session.execute(
         insert(PurchaseInvoice.__table__).values(
             business_id=business,
@@ -147,62 +142,10 @@ def post(
     factory: sessionmaker, access: Access, command: Purchase, key: str, request_id: str
 ) -> tuple[Invoice, bool]:
     fingerprint = digest(access.business_id, command)
-    deadline = time.monotonic() + 12
-    for attempt in range(1, 4):
-        if attempt > 1 and time.monotonic() >= deadline:
-            raise Problem(503, "RETRY_EXHAUSTED")
-        committing = False
-        try:
-            with factory.begin() as session:
-                result = replay(session, access, key, fingerprint)
-                if result is not None:
-                    return result, False
-                result = write(session, access, command, key, fingerprint)
-                committing = True
-            return result, True
-        except DBAPIError as error:
-            state = getattr(error.orig, "sqlstate", None)
-            if state == "23505":
-                constraint = getattr(
-                    getattr(error.orig, "diag", None), "constraint_name", None
-                )
-                if constraint not in (
-                    "pk_purchase_invoice",
-                    "uq_purchase_invoice_business_id_request_key",
-                ):
-                    raise Problem(500, "PERSISTENCE_FAILURE") from None
-                if time.monotonic() >= deadline:
-                    raise Problem(503, "RETRY_EXHAUSTED") from None
-                # The failed transaction has already been rolled back and closed.
-                try:
-                    with factory.begin() as fresh:
-                        winner = replay(fresh, access, key, fingerprint)
-                        if winner is not None:
-                            return winner, False
-                except SQLAlchemyError:
-                    raise Problem(503, "DATABASE_UNAVAILABLE") from None
-                if constraint == "pk_purchase_invoice":
-                    raise Problem(409, "DUPLICATE_REFERENCE") from None
-                raise Problem(500, "PERSISTENCE_FAILURE") from None
-            if state in ("23503", "23514"):
-                raise Problem(409, "DOCUMENT_REJECTED") from None
-            if state in ("40P01", "40001"):
-                delay = random.uniform(0.01, 0.05) * attempt
-                if attempt < 3 and time.monotonic() + delay < deadline:
-                    log.info(
-                        "retry_transaction",
-                        extra={"request_id": request_id, "attempt": attempt},
-                    )
-                    time.sleep(delay)
-                    continue
-                raise Problem(503, "RETRY_EXHAUSTED") from None
-            if committing and (
-                not state or state.startswith("08") or error.connection_invalidated
-            ):
-                raise Problem(503, "COMMIT_UNKNOWN") from None
-            raise Problem(503, "DATABASE_UNAVAILABLE") from None
-        except SQLAlchemyError:
-            raise Problem(
-                503, "COMMIT_UNKNOWN" if committing else "DATABASE_UNAVAILABLE"
-            ) from None
-    raise AssertionError("Unreachable")
+    return posting.post(
+        factory,
+        request_id,
+        table="purchase_invoice",
+        replay=lambda session: replay(session, access, key, fingerprint),
+        write=lambda session: write(session, access, command, key, fingerprint),
+    )

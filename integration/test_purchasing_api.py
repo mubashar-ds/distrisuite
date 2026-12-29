@@ -79,7 +79,7 @@ def purchase(case=INV_PK_001):
     }
 
 
-class PurchasingAPI(DisposablePostgres):
+class BusinessAPI(DisposablePostgres):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -88,6 +88,8 @@ class PurchasingAPI(DisposablePostgres):
         command.upgrade(cls.config, "head")
         cls.setup_login = provision_setup(cls.cluster)
         cls.addClassCleanup(close_setup, cls.cluster)
+
+    extra_packs = ()
 
     def setUp(self):
         self.a, self.b = uuid4(), uuid4()
@@ -98,6 +100,10 @@ class PurchasingAPI(DisposablePostgres):
         self.prefix = f"/api/v1/businesses/{self.a}"
         self.invoices = self.prefix + "/purchase-invoices"
         self.manifest = manifest(self.a, "Karachi")
+        self.manifest = Manifest.model_validate(
+            self.manifest.model_dump()
+            | {"packaging": [*self.manifest.packaging, *self.extra_packs]}
+        )
         self.assertTrue(apply(self.manifest, *self.setup_login))
         self.assertTrue(apply(manifest(self.b, "Dubai"), *self.setup_login))
         self.runner = self.enterContext(asyncio.Runner())
@@ -153,6 +159,8 @@ class PurchasingAPI(DisposablePostgres):
                 {"id": self.a},
             )
 
+
+class PurchasingAPI(BusinessAPI):
     def test_both_scenarios_no_physical_postings(self):
         for case, total in ((INV_104, "300.0000"), (INV_PK_001, "600000.0000")):
             response = self.post(purchase(case), case.ref)
@@ -160,7 +168,7 @@ class PurchasingAPI(DisposablePostgres):
             body = response.json()
             self.assertEqual(
                 (body["total"], body["currency"], body["lines"][0]["units"]),
-                (total, case.currency, case.billed),
+                (total, case.currency, str(case.billed)),
             )
             self.assertEqual(self.get(self.invoices + "/" + case.ref).json(), body)
             self.assertTrue(response.headers["x-request-id"])
@@ -214,7 +222,7 @@ class PurchasingAPI(DisposablePostgres):
         self.assertEqual(body["total"], "600300.0024")
         self.assertEqual(
             [(x["line_no"], x["units"]) for x in body["lines"]],
-            [(1, 1200), (2, 24), (3, 120)],
+            [(1, "1200"), (2, "24"), (3, "120")],
         )
         self.assertEqual(self.count("invoice_line"), 3)
         self.assertEqual(self.count("inventory_movement"), 1)
@@ -613,7 +621,7 @@ class PurchasingAPI(DisposablePostgres):
         self.assertEqual(result.json()["total"], expected)
         self.assertEqual(
             [row["units"] for row in result.json()["lines"]],
-            [4611686014132420609] * 200,
+            ["4611686014132420609"] * 200,
         )
         with self.engine.connect() as conn:
             self.assertEqual(
