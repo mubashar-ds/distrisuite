@@ -27,7 +27,7 @@ from distri.db.session import create_app_engine, create_session_factory
 
 class MetadataTests(TestCase):
     def test_constraint_and_index_names_on_isolated_metadata(self) -> None:
-        self.assertFalse(Base.metadata.tables)
+        before = set(Base.metadata.tables)
         metadata = MetaData(naming_convention=Base.metadata.naming_convention)
         table = Table(
             "sample",
@@ -49,6 +49,7 @@ class MetadataTests(TestCase):
             },
         )
         self.assertEqual({index.name for index in table.indexes}, {"ix_sample_a_b"})
+        self.assertEqual(set(Base.metadata.tables), before)
 
 
 class AppEngineTests(TestCase):
