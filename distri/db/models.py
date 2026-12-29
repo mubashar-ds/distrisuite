@@ -54,6 +54,7 @@ class Business(Base):
     name: Mapped[str]
     time_zone: Mapped[str]
     currency: Mapped[str] = mapped_column(String(3))
+    onboarding_hash: Mapped[str | None] = mapped_column(String(64), deferred=True)
 
 
 class Scoped:
