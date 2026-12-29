@@ -122,15 +122,18 @@ before adding a materialized balance or additional indexes.
 - `distrisuite_owner` owns tables, views, functions and migration history.
   The migrator explicitly switches to this non-login owner for the transaction.
   Only `distri_meta` holds Alembic history.
-- `distrisuite_app` can read the 14 tables and three invoker-rights views.
-  It may insert catalogue and line rows, and specified posting columns excluding
-  the server timestamp. It has no business creation, update, delete, truncate,
-  schema creation, migration metadata or view write permissions. There are no
-  future-table grants. Trigger functions have no public execution grant.
+- At `b002`, `distrisuite_app` reads operational data in all 14 tables
+  and three invoker-rights views. The onboarding fingerprint is private.
+  The role may insert invoice, receipt and sale lines and specified posting
+  columns excluding timestamps. It cannot insert opening stock, catalogue
+  or business rows, update, delete, truncate, create schemas, read migration
+  metadata or write to projections. There are no future-table grants.
+  See the [purchasing and onboarding guide](purchasing.md) for the narrowly
+  authorized setup function and its separate login.
 - Every foreign key carries `business_id`. This protects reference integrity.
   The shared database role can still read across businesses and select a tenant
-  on insert. Before exposing APIs, C must authorize the business and warehouse,
-  scope every query and restrict openings and catalogue writes. Evaluate row
+  on insert. C1 verifies the actor and scopes catalogue and invoice requests
+  to the permitted business, with warehouse filtering on warehouse lists. Evaluate row
   security before hosting mutually untrusted tenants. Database owners remain
   privileged. The audit evidence is append-only under the application role.
 
@@ -177,5 +180,5 @@ Business interviews still need to validate packaging, currencies, warehouse
 practices and supplier claims. The invoice line remains a stable link for
 future claims. Pending inspections, corrections, releases from hold, transfers,
 fractional stock, tax, exchange rates, settlement and accounting integrations
-are outside this revision. Operational endpoints and end-to-end acceptance
-belong to Milestones C and D respectively.
+are outside this revision. Purchasing is implemented in C1. Receiving, sales
+and returns endpoints remain in C2 and C3. Release acceptance belongs to D.

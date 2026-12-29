@@ -96,7 +96,7 @@ transaction. Never run it directly.
 | `postgres` | Bootstrap administrator and database owner. |
 | `distrisuite_owner` | Permanent `NOLOGIN` owner of `distri` (business objects) and `distri_meta` (migration metadata). |
 | `distrisuite_migrator` | `CONNECT`, with permission to explicitly `SET ROLE distrisuite_owner`. No automatic inheritance or membership administration. |
-| `distrisuite_app` | `CONNECT` and `USAGE` on `distri` only among the managed schemas. No owner membership or schema creation. Revision `b001` adds [specific read and insert permissions](business-model.md#access-and-isolation). |
+| `distrisuite_app` | `CONNECT` and `USAGE` on `distri` only among the managed schemas. No owner membership or schema creation. See [specific read and posting permissions](business-model.md#access-and-isolation). |
 
 Bootstrap revokes `PUBLIC` connect and temporary privileges on this database
 and all `PUBLIC` privileges on the two managed schemas. Roles are cluster-wide.
@@ -270,13 +270,13 @@ uv pip check
 | File or directory | Responsibility |
 | --- | --- |
 | [distri/db/config.py](../../distri/db/config.py) | Validate role-specific settings and build SQLAlchemy URLs. |
-| [distri/db/base.py](../../distri/db/base.py) | Share metadata and constraint names across future ORM models. |
+| [distri/db/base.py](../../distri/db/base.py) | Share metadata and constraint names across business models. |
 | [distri/db/session.py](../../distri/db/session.py) | Create the synchronous application engine and session factory. |
 | [distri/db/readiness.py](../../distri/db/readiness.py) | Probe PostgreSQL using short-lived application connections. |
 | [alembic.ini](../../alembic.ini) | Locate migration scripts and project imports relative to the INI file. |
 | [migrations/env.py](../../migrations/env.py) | Generate SQL offline or use the dedicated migration role online. |
 | [migrations/script.py.mako](../../migrations/script.py.mako) | Generate typed upgrade and downgrade functions. |
-| [migrations/versions/](../../migrations/versions/) | Starts with [b001](../../migrations/versions/b001_business_model.py). See the [model and migration guide](business-model.md). |
+| [migrations/versions/](../../migrations/versions/) | Starts with [b001](../../migrations/versions/b001_business_model.py). [b002](../../migrations/versions/b002_restrict_runtime_writes.py) restricts runtime writes and adds [separate onboarding](purchasing.md). |
 
 ### Settings and credentials
 
@@ -353,7 +353,7 @@ they can end the transaction that supplies the role and schema.
 ### Offline inspection and tests
 
 These commands need no running database or credentials. Expect a single head
-and a history starting at `b001`.
+at `b002` and a history starting at `b001`.
 
 ```powershell
 uv run --locked --no-sync alembic heads
@@ -399,4 +399,7 @@ use a separate fresh cluster for the actual revision, including a destructive
 downgrade, model comparison, authorization checks, concurrent transactions
 and recovery after restart. Teardown stops each temporary server before
 removing its directory. The suite does not exercise the Compose CLI or real
-credential ACLs.
+credential ACLs. The [purchasing suite](../../integration/test_purchasing_api.py)
+starts a third temporary cluster, drives FastAPI through its lifespan, verifies
+onboarding and permission denials, races duplicate invoices and exercises
+commit failure and server recovery. CI treats skipped live coverage as failure.
