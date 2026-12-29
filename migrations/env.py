@@ -4,11 +4,14 @@ from alembic import context
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-from distri.db.base import Base
 from distri.db.config import MigrationDatabaseSettings
+from distri.db.models import Base
 
-# Import future ORM models here to register them before autogeneration.
 target_metadata = Base.metadata
+
+
+def include_name(name, type_, parent_names):
+    return type_ != "schema" or name == "distri"
 
 
 def migrate_as_owner() -> None:
@@ -39,6 +42,8 @@ def run_migrations_online() -> None:
             context.configure(
                 connection=connection,
                 target_metadata=target_metadata,
+                include_schemas=True,
+                include_name=include_name,
                 version_table_schema="distri_meta",
             )
             migrate_as_owner()
