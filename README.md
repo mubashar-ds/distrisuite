@@ -1,120 +1,113 @@
 # DistriSuite
 
-**[Open the live receiving dashboard](https://distrisuite.mubashar.tech/)**
+**Every delivery accounted for. Every discrepancy explained.**
 
-DistriSuite helps a receiving team reconcile a supplier invoice with partial deliveries. The dashboard shows which units are ready to sell, which are held for inspection and which discrepancies need supplier review.
+A supplier bills 1,200 bottles. Two trucks deliver 1,176. Sixteen arrive damaged. How many can the warehouse dispatch, and what should purchasing raise with the supplier?
 
-**[Run the interactive operations demo](demo/README.md)** on your own machine. Follow INV-PK-001 from billing to inspection using the signed FastAPI operations and disposable PostgreSQL 18. Use `--populated` to explore 12 products in two warehouses or add `--viewer` to inspect only Karachi stock. The public link above continues to serve the independent, read-only INV-104 example.
+DistriSuite connects purchase invoices to physical receipts, sales and inspected returns. In this synthetic example, **1,160 bottles are ready to sell** after receiving. Once the delivery closes, purchasing can review **PKR 20,000** in damage and shortages. Each quantity traces back to a document.
 
-## Follow invoice INV-104
+**[Run the local interactive operations demo](demo/README.md)** · **[View the public read-only INV-104 demo](https://distrisuite.mubashar.tech/)**
 
-The read-only demo uses a fictional invoice from Orchard Wholesale for 120 units of S12 bar soap at $2.50 each, totaling **$300.00 USD**. Billing alone adds no stock.
+The interactive application runs on your machine with disposable PostgreSQL. The public website serves a separate static example. Both use fictional data.
 
-| Dashboard state | Record | What happened | Sellable | Held | On site |
-| --- | --- | --- | ---: | ---: | ---: |
-| Opening | INV-104 | 40 units already in stock | 40 | 0 | 40 |
-| Delivery 1 | GR-1 | 72 received, 3 damaged | 109 | 3 | 112 |
-| Delivery 2 | GR-2 | 44 received, 1 damaged | 152 | 4 | 156 |
-| Closure | CL-1 | Supplier confirms 4 units short | 152 | 4 | 156 |
-| Sale | SO-1 | 70 sold | 82 | 4 | 86 |
-| Return | RT-1 | 3 returned, 2 restocked and 1 held | 84 | 5 | 89 |
+![Populated operations dashboard showing 9,124 sellable units, 15 held and PKR 4,128 potential supplier exposure](docs/images/operations-overview.png)
 
-Compare **Delivery 2** and **Closure**. The warehouse received 116 of 120 units. Closure turns the four pending units into a confirmed shortage without moving any stock. Even a fully received delivery stays open until the supplier confirms completion.
+## Follow one delivery
 
-The supplier review counts four units damaged on arrival and four missing. That puts the provisional discrepancy at **$20.00** (8 × $2.50), or **6.67%** of billed units. No credit has been issued.
+Start the [five-minute walkthrough](demo/README.md#five-minute-customer-walkthrough) as manager. Follow **INV-PK-001** from an empty warehouse in Karachi.
 
-Sales and customer returns change warehouse stock only. The damaged return raises the held count to five while the supplier discrepancy stays at eight units.
+| Decision | What the operator sees |
+| --- | --- |
+| Record the bill | 100 cartons × 12 bottles × PKR 500 per bottle. The PKR 600,000 invoice adds zero stock. |
+| [Count the delivery](docs/images/receiving-preview.png) | The first 720 bottles include 12 damaged. The second 456 include four damaged. Held goods stay on site and unavailable for dispatch. |
+| [Close the delivery](docs/images/supplier-reconciliation.png) | The last 24 bottles change from pending to confirmed missing. Stock stays unchanged. |
+| Dispatch a sale | 240 bottles leave sellable stock. The gross sale value is PKR 144,000. |
+| [Inspect a return](docs/images/customer-returns.png) | Of ten returned, eight go back on sale and two go on hold. The supplier amount stays unchanged. |
 
-## How the dashboard is served
+The [final balance](docs/images/mobile-overview.png) is **928 sellable + 18 held = 946 on site**. The [business case](docs/business-case.md) shows the arithmetic and distinguishes potential supplier exposure from approved compensation.
 
-```mermaid
-flowchart LR
-    P["Python build"] -->|Generates| H["index.html"]
-    H -->|Upload| A["Azure Storage"]
-    A -->|HTML| W["Cloudflare Worker"]
-    W -->|HTTPS| B["Browser"]
-```
+### Explore a populated business
 
-The [Python generator](build_demo.py) replays the events and produces one HTML file that works offline without JavaScript. Publishing is a separate step. The [Azure Storage website](infra/README.md) is publicly accessible, so the demo contains only synthetic data.
-
-The [Cloudflare Worker](infra/cloudflare/README.md) redirects HTTP to HTTPS and accepts only GET and HEAD on `/` and `/index.html`. It fetches a fixed origin without forwarding visitor credentials or query strings. It rejects redirects and non-HTML responses, limits reads to 256 KiB and times out after five seconds. Its security headers block scripts and framing.
+Start with `--populated` for three suppliers, 12 products, [two warehouses](docs/images/warehouse-inventory.png) and 219 stock movements. Compare 240 pending units with 48 confirmed missing. Trace any balance to its source documents. Add `--viewer` for a read-only Karachi observer with no prices or supplier reports.
 
 ## Run and test locally
 
-Use Python 3.12 and uv (CI uses 0.14.0). The static dashboard generator uses only the standard library, including `Decimal` for money. The local API uses FastAPI, Pydantic and Uvicorn. HTTPX and Ruff are development dependencies.
+Use Python 3.12, uv (CI uses 0.14.0), native PostgreSQL 18 tools and a browser with JavaScript and session storage. Run from the repository root in PowerShell with a regular account.
 
-From the repository root, sync the locked dependencies, including Alembic for the migration tests.
-
-```sh
+```powershell
 uv lock --check
 uv sync --locked --group migrations
 uv pip check
+$env:DISTRI_TEST_PG_BIN = "C:\Program Files\PostgreSQL\18\bin"
+uv run --locked --no-sync python -m demo
 ```
+
+Choose a fresh temporary code of 8–64 visible ASCII characters, without spaces. After the launcher announces the address, open [the local workspace](http://127.0.0.1:8071/) and enter that code. Use **Purchasing → Load sample invoice** to begin. Close the tab and press Ctrl+C once in the terminal to stop and discard the run. See the [operator guide](demo/README.md) for alternate modes, recovery and cleanup.
 
 ### Local API development
 
-The public dashboard is static, read-only and independent of the local API and PostgreSQL. FastAPI provides two health checks, standard documentation and a [protected purchasing API](infra/postgres/purchasing.md). Startup and liveness need no database or identity-provider settings. Business operations require both.
+The standalone API has 21 protected operations under `/api/v1/businesses/{business_id}`. It uses separate [database settings](infra/postgres/README.md) and [identity configuration](infra/postgres/purchasing.md). It has no demo sign-in. Keep the server on loopback.
 
 ```powershell
 uv run --locked --no-sync uvicorn distri.main:app --host 127.0.0.1 --port 8000
 ```
 
-Check both endpoints from a second PowerShell window.
+In a second terminal, check the probes or open the unauthenticated [API docs](http://127.0.0.1:8000/docs) and [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
 
 ```powershell
 curl.exe -i http://127.0.0.1:8000/health/live
 curl.exe -i http://127.0.0.1:8000/health/ready
 ```
 
-| Endpoint | Expected result |
-| --- | --- |
-| `GET /health/live` | HTTP 200 with `{"status":"ok"}` whenever the API can respond. No database access. |
-| `GET /health/ready` | HTTP 200 with `{"status":"ready"}` when the application can authenticate and use the business schema. HTTP 503 with `{"status":"unavailable"}` otherwise, including when settings are missing or logins are disabled. |
+Liveness needs no database. Readiness returns 200 for a usable application connection and schema, otherwise 503. Verify migration history and operational privileges separately.
 
-Open the local [interactive docs](http://127.0.0.1:8000/docs) or [OpenAPI schema](http://127.0.0.1:8000/openapi.json) during development. These endpoints have no authentication. Keep the server on loopback. Press Ctrl+C in the server window to stop Uvicorn.
+## Architecture and reliability
 
-### Local database development
+The [browser modules](web/operations/) use native JavaScript. FastAPI validates requests and checks business, action and warehouse permissions. Synchronous SQLAlchemy services use Psycopg to post whole documents to PostgreSQL 18.
 
-The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optional Docker Compose database and the tools for backend persistence. SQLAlchemy 2.x and Psycopg 3 provide synchronous database access. Pydantic Settings separates application and migration configuration. Alembic manages schema revisions.
+- **Stock follows physical events.** Database views rebuild balances from opening counts, receipts, dispatches and inspections. A separate view values supplier discrepancies by invoice line and currency.
+- **Concurrent sales share a limit.** PostgreSQL serializes withdrawals for each warehouse and product, then checks sellable stock. A failed line rolls back the document.
+- **A lost response can be recovered.** Sign back in on the same tab and retry the original request. A matching authorized replay returns the committed document without another movement.
 
-The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests).
+See the [architecture and engineering evidence](docs/architecture.md), [data model](infra/postgres/business-model.md), [receiving rules](infra/postgres/receiving.md) and [sales and returns](infra/postgres/sales.md).
 
-Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) reconstructs stock and supplier discrepancies from posted facts. The local API has 21 authenticated operations under `/api/v1/businesses/{business_id}`.
+## Verification
 
-- [Purchasing](infra/postgres/purchasing.md) covers catalogue reads and atomic purchase invoices. A separate administrative command handles onboarding. Billing never adds physical stock.
-- [Receiving and reconciliation](infra/postgres/receiving.md) covers receipts, delivery closure, stock history and supplier exposure.
-- [Sales and inspected returns](infra/postgres/sales.md) completes the INV-104 sequence above. It also follows a synthetic sale of 20 cartons through inspection of 10 returned bottles. Eight go back on sale, two are held and supplier exposure stays at PKR 20000.0000.
-
-The public dashboard uses the independent offline receiving engine. The [local walkthrough](demo/README.md#five-minute-customer-walkthrough) includes a separate launcher, temporary operator access, browser checks and cleanup instructions.
-
-### Tests and dashboard build
-
-Install Node.js 26 on PATH for the browser quantity contract test and Worker suite. The default Python suite runs offline without Docker or a running server. It exercises the API in memory, checks provisioning with synthetic files and mocked external calls, verifies commit and rollback with SQLite, and checks the SQL Alembic generates for PostgreSQL. Live PostgreSQL tests run separately.
+Use Node.js 26 and the environment above. Run the two Python suites in separate processes. The integration suite creates its own disposable clusters.
 
 ```sh
-uv run --locked --no-sync python -m unittest discover -s tests -v
 uv run --locked --no-sync ruff check .
 uv run --locked --no-sync ruff format --check .
+uv run --locked --no-sync python -m unittest discover -s tests -v
+uv run --locked --no-sync python -W error -m unittest discover -s integration -v
+node --test tests/operations.test.mjs
+node --test infra/cloudflare/worker.test.mjs
 uv run --locked --no-sync python build_demo.py
 ```
 
-Open `dist/index.html` in a browser. Use the event buttons or arrow keys to compare states.
+[GitHub Actions](.github/workflows/checks.yml) checks dependencies, Python, PostgreSQL, the operational client, the Worker, the static build and Bicep on pushes and pull requests targeting `main`. [Chrome and Edge acceptance](demo/README.md#verify-locally) runs separately.
 
-Run the Worker tests with Node.js 26. They use mocked requests and require no package installation.
+## Follow invoice INV-104
 
-```sh
-node --test infra/cloudflare/worker.test.mjs
-node --test tests/operations.test.mjs
-```
+The [public static dashboard](https://distrisuite.mubashar.tech/) follows 120 bars of soap billed by Orchard Wholesale at USD 2.50 each. Open the generated `dist/index.html` offline and use the event buttons or arrow keys to compare the six states.
 
-[GitHub Actions](.github/workflows/checks.yml) runs offline Python, disposable PostgreSQL 18 and Worker tests on pushes and pull requests targeting `main`. It also checks installed dependencies, runs Ruff, builds the demo, and lints and compiles the Bicep template.
+| Event | Sellable | Held | On site |
+| --- | ---: | ---: | ---: |
+| Opening stock and USD 300 invoice | 40 | 0 | 40 |
+| GR-1 · 72 received, 3 damaged | 109 | 3 | 112 |
+| GR-2 · 44 received, 1 damaged | 152 | 4 | 156 |
+| CL-1 · 4 missing confirmed | 152 | 4 | 156 |
+| SO-1 · 70 sold | 82 | 4 | 86 |
+| RT-1 · 2 restocked, 1 held | 84 | 5 | 89 |
 
-## Current limits
+Four inbound damages plus four missing units represent **USD 20** or 6.67% of billed units by quantity. The fifth held bar came from a customer. The [offline engine](distri/receiving.py) replays a single SKU, deduplicates identical events and checks returns against cumulative sales. The interactive application links returns to individual sale lines.
 
-The [receiving engine](distri/receiving.py) replays one invoice line for one SKU in memory. It rejects excess receipts and sales beyond sellable stock. It checks returns against cumulative sales without linking them to individual sale lines.
+## Deployment and limits
 
-Identical event retries count once within a replay. Reusing an ID with different data raises an error. The public dashboard has no database, sign-in or ability to post stock.
+[Azure Storage](infra/README.md) and a [Cloudflare Worker](infra/cloudflare/README.md) serve only the generated HTML. No operational service is publicly hosted.
 
-## Planned work
+The local launcher supports one temporary operator per run. Interactive entry is single-line. You can inspect multiline documents. Posting corrections, held-stock release, transfers, write-offs, claim settlement, accounting and refunds are outside this version. See the [release notes](docs/releases/v0.2.0.md) for further limits and upgrade guidance.
 
-Document AI for invoice extraction, discrepancy analytics, demand forecasting and controlled agents that propose actions for human review are planned for future releases.
+The [hosted demo plan](docs/hosted-demo-plan.md) describes proposed visitor isolation and operating controls. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
+
+[Changelog](CHANGELOG.md) · [Local demo guide](demo/README.md) · [Engineering overview](docs/architecture.md)
