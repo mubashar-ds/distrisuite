@@ -180,4 +180,4 @@ Business interviews still need to validate packaging, currencies, warehouse
 practices and supplier claims. The invoice line remains a stable link for
 future claims. Pending inspections, corrections, releases from hold, transfers,
 fractional stock, tax, exchange rates, settlement and accounting integrations
-are outside this revision. Purchasing is implemented in C1. C2 covers receiving and reconciliation. Sales and return posting endpoints remain in C3. Release acceptance belongs to D.
+are outside this revision. Purchasing is implemented in C1. C2 covers receiving and reconciliation. [C3](sales.md) uses the same model for dispatch and inspection. Release acceptance belongs to D.
