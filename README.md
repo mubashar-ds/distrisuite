@@ -4,6 +4,8 @@
 
 DistriSuite helps a receiving team reconcile a supplier invoice with partial deliveries. The dashboard shows which units are ready to sell, which are held for inspection and which discrepancies need supplier review.
 
+**[Run the interactive operations demo](demo/README.md)** on your own machine. Follow INV-PK-001 from billing to inspection using the signed FastAPI operations and disposable PostgreSQL 18. Use `--populated` to explore 12 products in two warehouses or add `--viewer` to inspect only Karachi stock. The public link above continues to serve the independent, read-only INV-104 example.
+
 ## Follow invoice INV-104
 
 The read-only demo uses a fictional invoice from Orchard Wholesale for 120 units of S12 bar soap at $2.50 each, totaling **$300.00 USD**. Billing alone adds no stock.
@@ -83,7 +85,7 @@ Release 2 is in progress. The [persistent business model](infra/postgres/busines
 - [Receiving and reconciliation](infra/postgres/receiving.md) covers receipts, delivery closure, stock history and supplier exposure.
 - [Sales and inspected returns](infra/postgres/sales.md) completes the INV-104 sequence above. It also follows a synthetic sale of 20 cartons through inspection of 10 returned bottles. Eight go back on sale, two are held and supplier exposure stays at PKR 20000.0000.
 
-The dashboard still uses the independent offline receiving engine.
+The public dashboard uses the independent offline receiving engine. The [local walkthrough](demo/README.md#five-minute-customer-walkthrough) includes a separate launcher, temporary operator access, browser checks and cleanup instructions.
 
 ### Tests and dashboard build
 
@@ -102,6 +104,7 @@ Run the Worker tests with Node.js 26. They use mocked requests and require no pa
 
 ```sh
 node --test infra/cloudflare/worker.test.mjs
+node --test tests/operations.test.mjs
 ```
 
 [GitHub Actions](.github/workflows/checks.yml) runs offline Python, disposable PostgreSQL 18 and Worker tests on pushes and pull requests targeting `main`. It also checks installed dependencies, runs Ruff, builds the demo, and lints and compiles the Bicep template.
@@ -110,7 +113,7 @@ node --test infra/cloudflare/worker.test.mjs
 
 The [receiving engine](distri/receiving.py) replays one invoice line for one SKU in memory. It rejects excess receipts and sales beyond sellable stock. It checks returns against cumulative sales without linking them to individual sale lines.
 
-Identical event retries count once within a replay. Reusing an ID with different data raises an error. The dashboard has no database, sign-in or ability to post stock.
+Identical event retries count once within a replay. Reusing an ID with different data raises an error. The public dashboard has no database, sign-in or ability to post stock.
 
 ## Planned work
 

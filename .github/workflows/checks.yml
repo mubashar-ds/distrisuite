@@ -55,9 +55,13 @@ jobs:
           if sales.countTestCases() < 7:
               raise SystemExit("Missing mandatory sales and inspection contracts")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 120:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 127:
               raise SystemExit("Incomplete offline coverage")
           PY
+      - name: Check operational client
+        run: |
+          for file in web/operations/*.mjs; do node --check "$file"; done
+          node --test tests/operations.test.mjs
       - name: Build demo
         run: uv run --locked --no-sync python build_demo.py
 
@@ -144,12 +148,12 @@ jobs:
           suite = unittest.defaultTestLoader.discover("integration")
           minimum = {"test_postgres": 10, "test_business_model": 18,
                      "test_purchasing_api": 18, "test_receiving_api": 18,
-                     "test_sales_api": 22}
+                     "test_sales_api": 22, "test_operational_demo": 4}
           for module, count in minimum.items():
               cases = unittest.defaultTestLoader.loadTestsFromName(module)
               if cases.countTestCases() < count:
                   raise SystemExit(f"Missing mandatory coverage in {module}")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 86:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 90:
               raise SystemExit("Incomplete PostgreSQL integration coverage")
           PY
