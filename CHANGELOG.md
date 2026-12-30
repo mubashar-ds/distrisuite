@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a container for a [hosted demonstration](docs/hosted-demo.md) with a landing page, a guided walkthrough and a populated workspace. Each visitor gets a separate temporary PostgreSQL server. Not yet deployed.
+- Added an [Azure Container Apps guide](docs/hosted-demo-deployment.md) and template. The local demo and the public INV-104 page keep their existing behavior.
+
 ## 0.2.0
 
 [Release notes and upgrade guidance](docs/releases/v0.2.0.md)

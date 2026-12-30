@@ -10,7 +10,7 @@ DistriSuite helps distributors and wholesalers keep the supplier's bill separate
 
 ![Closed invoice INV-PK-001 with 1,200 billed, 1,176 received, 16 damaged, 24 missing and PKR 20,000 potential exposure](docs/images/supplier-reconciliation.png)
 
-Built with Python, FastAPI, PostgreSQL and plain JavaScript. The interactive application currently runs only on your own machine and uses fictional data.
+Built with Python, FastAPI, PostgreSQL and plain JavaScript. The interactive application currently runs only on your own machine and uses fictional data. A [container for a public demonstration](docs/hosted-demo.md) is ready for deployment but not yet hosted.
 
 ## Follow one delivery
 
@@ -93,6 +93,7 @@ uv run --locked --no-sync ruff format --check .
 uv run --locked --no-sync python -m unittest discover -s tests -v
 uv run --locked --no-sync python -W error -m unittest discover -s integration -v
 node --test tests/operations.test.mjs
+node --test tests/hosted.test.mjs
 node --test infra/cloudflare/worker.test.mjs
 uv run --locked --no-sync python build_demo.py
 ```
@@ -120,6 +121,6 @@ The local launcher supports one temporary operator per run. The interface create
 
 See the [release notes](docs/releases/v0.2.0.md) for further limits and upgrade guidance.
 
-The [hosted demo plan](docs/hosted-demo-plan.md) describes proposed visitor isolation and operating controls. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
+The [hosted demonstration](docs/hosted-demo.md) gives each visitor a separate temporary database and has been tested locally in Docker. Its [deployment guide](docs/hosted-demo-deployment.md) covers Azure Container Apps. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
 
 [Changelog](CHANGELOG.md) · [Local demo guide](demo/README.md) · [Engineering overview](docs/architecture.md)
