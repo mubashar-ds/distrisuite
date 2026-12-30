@@ -1,3 +1,5 @@
+import tomllib
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
 import httpx
@@ -20,6 +22,15 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"], "application/json")
         self.assertEqual(response.json(), {"status": "ok"})
+
+    async def test_openapi_reports_project_version_and_keeps_v1_routes(self):
+        project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        version = tomllib.loads(project.read_text(encoding="utf-8"))["project"][
+            "version"
+        ]
+        spec = (await self.client.get("/openapi.json")).json()
+        self.assertEqual(spec["info"]["version"], version)
+        self.assertIn("/api/v1/businesses/{business_id}/warehouses", spec["paths"])
 
     async def test_liveness_rejects_post(self) -> None:
         response = await self.client.post("/health/live")

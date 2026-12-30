@@ -64,6 +64,10 @@ export async function details(api, data, state) {
     const pending = open.find(line=>line.outstanding!=="0") || open[0];
     const path = invoicePath(ref || pending?.invoice_ref || data.invoices.at(-1).invoice_ref);
     data.review = await api.get(path+"/reconciliation");
+    if (view==="receiving") {
+      data.receivingLine = data.review.closed ? undefined :
+        data.review.lines.find(line=>BigInt(line.outstanding)>0n)?.line_no;
+    }
     if (view==="purchasing") data.invoice = await api.get(path);
   }
   if (["sales","returns"].includes(view) && data.sales.length) {
@@ -72,7 +76,7 @@ export async function details(api, data, state) {
     if (view==="returns") data.eligibility = await api.get(path+"/returnable-lines");
   }
   const products = ["sales","purchasing"].includes(view) ? data.products :
-    view==="receiving" && !data.review?.closed ? data.review?.lines : [];
+    view==="receiving" && data.receivingLine!=null ? data.review.lines : [];
   data.packs = Object.create(null);
   const keys = [...new Set(products?.map(p=>p.sku))];
   // Bound parallel requests to the local pool. Only immutable catalogues are cached.

@@ -54,14 +54,20 @@ jobs:
           sales = unittest.defaultTestLoader.loadTestsFromName("test_sales_contracts")
           if sales.countTestCases() < 7:
               raise SystemExit("Missing mandatory sales and inspection contracts")
+          demo = unittest.defaultTestLoader.loadTestsFromName("test_operational_demo")
+          if demo.countTestCases() < 10:
+              raise SystemExit("Missing mandatory demo coverage")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 127:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 131:
               raise SystemExit("Incomplete offline coverage")
           PY
       - name: Check operational client
         run: |
           for file in web/operations/*.mjs; do node --check "$file"; done
-          node --test tests/operations.test.mjs
+          set -o pipefail
+          node --test --test-reporter=tap tests/operations.test.mjs | tee "$RUNNER_TEMP/client.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/client.tap"
+          test "$(awk '/^# pass / {print $3}' "$RUNNER_TEMP/client.tap")" -ge 16
       - name: Build demo
         run: uv run --locked --no-sync python build_demo.py
 

@@ -11,7 +11,7 @@ const browser = spawn(chrome,["--headless=new","--disable-background-networking"
   "--no-first-run","--no-default-browser-check","--disable-sync","--disable-extensions",
   "--user-data-dir="+profile,"--remote-debugging-port=0","about:blank"],{stdio:"ignore",windowsHide:true});
 const errors = [];
-const directory="artifacts/d2/"+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
+const directory="artifacts/d3/"+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
 let requests=0;
 const populated=mode==="populated";
 let socket, seq=0;
@@ -101,6 +101,43 @@ async function widths() {
   }
 }
 
+async function checkReceiptForm() {
+  // Exercise the real form with synthetic reconciliation rows without posting to the ledger.
+  const result=await call("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:`
+    (async()=>{
+      const {receivingForm}=await import("/forms.mjs");
+      const {details}=await import("/state.mjs");
+      const lines=[
+        {line_no:1,sku:"water",outstanding:"0"},
+        {line_no:2,sku:"juice",outstanding:"50"},
+        {line_no:3,sku:"soap",outstanding:"0"},
+        {line_no:7,sku:"rice",outstanding:"20"}
+      ];
+      const api={get:async()=>({invoice_ref:"A",closed:false,lines}),
+        all:async path=>[{pack:"carton",factor:path.includes("/juice/")?12:6}]};
+      const data=await details(api,{invoices:[{invoice_ref:"A"}],warehouses:[{warehouse:"A",name:"Central"}],
+        products:lines.map(l=>({sku:l.sku,base_unit:l.sku==="rice"?"bag":"bottle"}))},{view:"receiving",ref:"A"});
+      let posted;
+      const form=receivingForm({data,product:s=>s,confirm:op=>posted=op.body.lines[0]}).querySelector("form");
+      const {line,packs,ref}=form.elements;
+      ref.value="GR";
+      packs.value="2";
+      packs.dispatchEvent(new Event("input",{bubbles:true}));
+      const initial=[line.value,form.querySelector("output").textContent];
+      if(line.value!=="2") return initial;
+      line.value="7";
+      line.dispatchEvent(new Event("change",{bubbles:true}));
+      form.dispatchEvent(new Event("submit",{cancelable:true}));
+      return [...initial,form.querySelector("output").textContent,posted];
+    })()`});
+  assert.ok(!result.exceptionDetails,"Receipt form failed to render or submit");
+  const [line,initial,changed,posted]=result.result.value;
+  assert.equal(line,"2");
+  assert.match(initial,/24 physical bottles/);
+  assert.match(changed,/12 physical bags/);
+  assert.deepEqual(posted,{invoice_line_no:7,sku:"rice",pack:"carton",factor:6,packs:2,damaged:"0"});
+}
+
 async function explore() {
   await visible("Populated demo");
   await visible("PKR 4,128.00");
@@ -145,6 +182,23 @@ async function explore() {
   }
 }
 
+async function checkCodeEntry() {
+  await visible("Demo code");
+  const input="document.querySelector('input[type=password]')";
+  assert.ok(await evaluate(`(()=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData("text/plain","a".repeat(8)+"\\n");
+    return !${input}.dispatchEvent(new ClipboardEvent("paste",{clipboardData,cancelable:true}));
+  })()`),"Reject pasted line breaks before the password field can drop them");
+  for(const text of ["a".repeat(65),"a".repeat(7)," aaaaaaaa","aaaaaaaa ","a bbbbbb","é".repeat(8),"📦".repeat(33)]) {
+    await call("Input.insertText",{text});
+    assert.ok(await evaluate(input+".value.length==="+text.length),"Input truncated");
+    await click("Open workspace");
+    await visible("ASCII");
+    await evaluate(input+".value='';"+input+".focus()");
+  }
+}
+
 async function login() {
   await visible("Demo code");
   await call("Input.insertText",{text:code});
@@ -164,6 +218,7 @@ async function observer() {
 }
 async function manager() {
   await visible("No invoices");
+  await checkReceiptForm();
   await visible("Guided demo");
   await click("Purchasing");
   await post("sample invoice","invoice","PKR 600,000.00");
@@ -354,6 +409,7 @@ try {
   await start();
   await size(1440,1000);
   await call("Page.navigate",{url:origin+"/"});
+  if(role==="manager" && !populated) await checkCodeEntry();
   await login();
   if (role==="observer") await observer();
   else if(populated) await explore();

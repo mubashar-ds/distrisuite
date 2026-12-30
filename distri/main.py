@@ -1,6 +1,8 @@
 """DistriSuite FastAPI application."""
 
 import asyncio
+import tomllib
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Response
@@ -16,6 +18,9 @@ from distri.api.sales import router as sales_router
 from distri.db.readiness import database_ready
 
 READINESS_TIMEOUT = 4.0
+# uv runs this project directly from source (package = false).
+with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as project:
+    VERSION = tomllib.load(project)["project"]["version"]
 
 
 class LivenessResponse(BaseModel):
@@ -30,7 +35,7 @@ class UnavailableResponse(BaseModel):
     status: Literal["unavailable"] = "unavailable"
 
 
-app = FastAPI(title="DistriSuite API", debug=False, lifespan=lifespan)
+app = FastAPI(title="DistriSuite API", version=VERSION, debug=False, lifespan=lifespan)
 app.state.database = Database()
 install_errors(app)
 app.include_router(router)
