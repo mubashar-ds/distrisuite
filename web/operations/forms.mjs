@@ -76,7 +76,7 @@ export function tradeForm(ctx, sale) {
   const name = sale?"sale":"invoice";
   const sample = sale?{ref:"SO-1",warehouse:"A",packs:20,price:"600"}:{ref:"INV-PK-001",supplier:"S1",packs:100,price:"500"};
   return entry(ctx,name,sale?"Dispatch reduces sellable stock immediately. Enter the selling price per base unit.":
-    "Billing records a supplier obligation. Stock changes only on receipt.",[
+    "Record what the supplier billed. Stock changes only when goods are received.",[
     field(sale?"Sale reference":"Invoice reference",ref("ref")),
     sale?warehouse(data):field("Supplier",select("supplier",data.suppliers.map(s=>[s.supplier,s.name]))),
     field("Product",sku),field("Pack size",pack),field("Number of packs",count("packs")),

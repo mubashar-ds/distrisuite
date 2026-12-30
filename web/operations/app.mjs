@@ -1,5 +1,5 @@
 import { login, connect, Failure, validCode } from "./api.mjs";
-import { views, screens, latest, loadData, details } from "./state.mjs";
+import { views, screens, latest, loadData, details, pendingSummary } from "./state.mjs";
 import { el, div, button, panel, badge, pair, strong, note, field, icon, table } from "./ui.mjs";
 import { number as n, title } from "./format.mjs";
 import { render, date } from "./views.mjs";
@@ -35,7 +35,7 @@ function explain(error) {
   return (errors[error.message] || "Request failed. Check the local server and try again.") + (error.id?" · Request "+error.id:"");
 }
 
-function signIn(message="Use the temporary code you chose in PowerShell.") {
+function signIn(message="Use the temporary code you chose when starting the demo.") {
   document.title="Sign in · DistriSuite";
   dialog.close();
   dialog.oncancel=null;
@@ -96,7 +96,7 @@ function workspace(session) {
   const api=connect(session), writer=api.writer;
   const can=operation=>session.operations.includes(operation);
   const menu=screens(session.operations);
-  let active=true, state, success, reads;
+  let active=true, state, success, reads, names={};
   const expiry=setTimeout(()=>end(true),Math.max(0,session.expires*1000-Date.now()));
   function end(expired=false) {
     if (!active) return;
@@ -147,7 +147,7 @@ function workspace(session) {
     main.replaceChildren(heading);
     if (success) main.append(el("div",{role:"status",className:"notice"},icon("check"),success));
     if (writer.pending) main.append(panel("Posting result unconfirmed",
-      note("New postings are paused. Retry the original operation to verify its outcome."),
+      note("No confirmation was received, so your last entry may already have been saved. New entries are paused until its result is known."),
       button("Review retry",()=>confirm(writer.pending,[],true))));
     if (loading) main.append(el("p",{role:"status",className:"empty"},"Loading current records…"));
     else if (error) main.append(panel("Current figures unavailable",el("p",{role:"alert"},explain(error)),
@@ -157,6 +157,7 @@ function workspace(session) {
         product:sku=>data.products.find(p=>p.sku===sku)?.product_name??sku,
         warehouse:id=>data.warehouses.find(w=>w.warehouse===id)?.name??id,
         supplier:id=>data.suppliers.find(s=>s.supplier===id)?.name??id};
+      names=ctx;
       main.append(...render[state.view](ctx).filter(Boolean));
     }
   });
@@ -231,9 +232,11 @@ function workspace(session) {
       else if (result.lines) go("purchasing",result.invoice_ref,{},result.invoice_ref+" recorded · Stock unchanged");
       else go("reconciliation",result.invoice_ref,{},"Delivery closed · "+result.invoice_ref+" · Stock unchanged");
     });
-    modal(retry?"Verify pending posting":"Review "+op.title,
-      retry?el("pre",{},op.path+"\n"+JSON.stringify(op.body,null,2)):div("totals",summary),
-      note(retry?"This sends the identical request and key.":op.warning),div("actions",cancel,post));
+    modal(retry?"Check your last entry":"Review "+op.title,
+      ...(retry?[note("This entry may already have been saved. Retrying sends the same entry again and will not record it twice.")]:[]),
+      div("totals",retry?pendingSummary(op,names).map(([label,value])=>pair(label,value)):summary),
+      note(retry?"If the retry is refused, the original may still have been saved. Look for this reference in the records before entering it again.":op.warning),
+      div("actions",cancel,post));
     cancel.focus();
   }
   go("overview");

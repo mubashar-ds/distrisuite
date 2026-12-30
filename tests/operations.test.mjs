@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { number, money, signed, timestamp } from "../web/operations/format.mjs";
 import { conversion } from "../web/operations/forms.mjs";
 import { pages, posting, Failure, journalSlot, validCode } from "../web/operations/api.mjs";
-import { screens, eligible, latest, loadData, details } from "../web/operations/state.mjs";
+import { screens, eligible, latest, loadData, details, pendingSummary } from "../web/operations/state.mjs";
 
 test("demo codes accept only 8 to 64 visible ASCII characters, without trimming",()=>{
   for(const size of [8,64]) assert.ok(validCode("!"+"a".repeat(size-2)+"~"));
@@ -196,4 +196,35 @@ test("denial on replay cannot resolve an interrupted warehouse posting",async()=
   assert.deepEqual(writer.pending,attempts[0]);
   assert.equal(await writer.retry(),"recovered");
   assert.deepEqual(attempts[2],attempts[0]);
+});
+
+test("an unconfirmed entry is summarized for its operator, whatever the document",()=>{
+  const names={product:()=>"Spring water",warehouse:()=>"Karachi Central",supplier:()=>"Mehran Beverages"};
+  const pack={sku:"00001",pack:"carton",factor:12};
+  for(const [path,body,expected] of [
+    ["/purchase-invoices",{invoice_ref:"INV-1",supplier:"S1",currency:"PKR",lines:[{...pack,packs:100,unit_price:"500"}]},
+      [["Purchase invoice","INV-1"],["Supplier","Mehran Beverages"],
+        ["Spring water","100 × carton (12) = 1,200 units · PKR 500.00 per unit"]]],
+    ["/purchase-invoices/INV-1/receipts",{receipt_ref:"GR-1",warehouse:"A",lines:[{...pack,invoice_line_no:1,packs:60,damaged:"12"}]},
+      [["Receipt","GR-1"],["Purchase invoice","INV-1"],["Warehouse","Karachi Central"],
+        ["Spring water","60 × carton (12) = 720 units · 12 damaged"]]],
+    ["/purchase-invoices/INV-1/closure",{},
+      [["Delivery closure","INV-1"],["Effect","Units still outstanding become confirmed missing"]]],
+    ["/sales",{sale_ref:"SO-1",warehouse:"A",currency:"PKR",lines:[{...pack,packs:20,unit_price:"600.5"}]},
+      [["Sale","SO-1"],["Warehouse","Karachi Central"],
+        ["Spring water","20 × carton (12) = 240 units · PKR 600.50 per unit"]]],
+    ["/sales/SO-1/returns",{return_ref:"RT-1",line_no:1,returned_units:"9007199254740993",damaged_units:"2"},
+      [["Customer return","RT-1"],["Sale","SO-1 · Line 1"],["Returned units","9,007,199,254,740,993"],["Damaged units","2"]]]
+  ]) assert.deepEqual(pendingSummary({path,body,key:"private-key"},names),expected);
+});
+
+test("an unconfirmed entry falls back to codes and never shows its key",()=>{
+  const operation={path:"/purchase-invoices/INV-1/receipts",key:"private-key",
+    body:{receipt_ref:"GR-1",warehouse:"A",lines:[{sku:"00001",pack:"each",factor:1,packs:2147483647,damaged:"0"}]}};
+  const before=structuredClone(operation);
+  const text=JSON.stringify(pendingSummary(operation));
+  assert.match(text,/"Warehouse","A"/);
+  assert.match(text,/"00001","2,147,483,647 × each \(1\) = 2,147,483,647 units/);
+  assert.ok(!text.includes("private-key"));
+  assert.deepEqual(operation,before);
 });

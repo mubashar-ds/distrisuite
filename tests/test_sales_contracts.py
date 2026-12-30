@@ -1,4 +1,4 @@
-"""Offline C3 wire contracts and signed authentication before SQL."""
+"""Offline sales and return wire contracts and signed authentication before SQL."""
 
 import os
 from unittest import IsolatedAsyncioTestCase, TestCase

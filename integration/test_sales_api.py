@@ -803,7 +803,7 @@ class SalesAPI(BusinessAPI):
                     "EXPLAIN (ANALYZE, FORMAT JSON) " + sql, params
                 ).scalar_one()[0]
             self.assertEqual(plan["Plan"]["Actual Rows"], rows)
-            print("Synthetic C3", path, "execution ms", plan["Execution Time"])
+            print("Synthetic sales", path, "execution ms", plan["Execution Time"])
         # Send raw HTTP bodies straight to JSON.parse without Python numeric conversion.
         subprocess.run(
             [

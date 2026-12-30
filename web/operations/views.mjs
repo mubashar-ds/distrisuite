@@ -97,7 +97,7 @@ function documents(ctx, sale) {
         doc.lines.map(l=>[item(ctx.product(l.sku),l.sku),pack(l),n(l.units),money(doc.currency,l.unit_price),
           ...(sale?[money(doc.currency,l.line_value)]:[])])),
       div("total",pair(label,money(doc.currency,doc.total))),
-      note(sale?"Gross value excludes any assessment of collection, profit or revenue recognition. Dispatched units left sellable stock.":
+      note(sale?"Gross value is the selling price of the goods dispatched. Payments, refunds and profit are not tracked here.":
         "This invoice records billing only. Receive goods to change stock."),
       div("actions",sale?action("Inspect a return",()=>go("returns",doc.sale_ref)):
         action("Open receiving",()=>go("receiving",doc.invoice_ref)),
@@ -175,7 +175,7 @@ function movements(ctx) {
     field("Product",choices("sku",data.products.map(p=>[p.sku,p.product_name]))),
     field("Operation",choices("kind",["opening","receipt","sale","return"].map(k=>[k,title(k)]))),
     field("From · inclusive",bound("start")),field("Until · exclusive",bound("end"))),
-    note("Use ISO timestamps with seconds and Z or a UTC offset. Up to six fractional digits."),
+    note("Enter date and time like 2026-12-30T09:00:00+05:00. End with Z for UTC or with your offset."),
     div("actions",el("button",{type:"submit",className:"primary"},"Apply filters"),button("Clear",()=>go("movements"),"secondary")));
   form.onsubmit = event => {event.preventDefault(); go("movements",null,Object.fromEntries(new FormData(form)));};
   const help = "Newest posting time first. Signed changes are shown in base units.";

@@ -1,3 +1,5 @@
+import { number, money } from "./format.mjs";
+
 export const views = {
   overview:["Overview","inventory:read"],
   purchasing:["Purchasing","invoices:read"],
@@ -34,6 +36,26 @@ export function eligible(units, damaged, remaining) {
 
 export const invoicePath = ref => "/purchase-invoices/" + ref;
 export const salePath = ref => "/sales/" + ref;
+
+// Describe a journaled request in business terms. The request itself is never rebuilt from this.
+export function pendingSummary({path, body}, names={}) {
+  const name = (kind,code) => names[kind]?.(code) ?? code;
+  const [,resource,ref,action] = path.split("/");
+  const invoice = resource==="purchase-invoices";
+  const place = () => ["Warehouse",name("warehouse",body.warehouse)];
+  const lines = detail => body.lines.map(l=>[name("product",l.sku),
+    number(l.packs)+" × "+l.pack+" ("+number(l.factor)+") = "+number(BigInt(l.packs)*BigInt(l.factor))+" units · "+detail(l)]);
+  const priced = l => money(body.currency,l.unit_price)+" per unit";
+  if (action==="closure")
+    return [["Delivery closure",ref],["Effect","Units still outstanding become confirmed missing"]];
+  if (action==="receipts")
+    return [["Receipt",body.receipt_ref],["Purchase invoice",ref],place(),...lines(l=>number(l.damaged)+" damaged")];
+  if (action==="returns")
+    return [["Customer return",body.return_ref],["Sale",ref+" · Line "+body.line_no],
+      ["Returned units",number(body.returned_units)],["Damaged units",number(body.damaged_units)]];
+  if (invoice) return [["Purchase invoice",body.invoice_ref],["Supplier",name("supplier",body.supplier)],...lines(priced)];
+  return [["Sale",body.sale_ref],place(),...lines(priced)];
+}
 
 export async function loadData(api, operations, view, filters = {}) {
   const allowed = op => operations.includes(op);
