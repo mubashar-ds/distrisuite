@@ -50,10 +50,15 @@ def post[T](
             return result, True
         except DBAPIError as error:
             state = getattr(error.orig, "sqlstate", None)
+            diag = getattr(error.orig, "diag", None)
+            physical = table in ("sale", "customer_return")
             if state == "23505":
-                constraint = getattr(
-                    getattr(error.orig, "diag", None), "constraint_name", None
-                )
+                constraint = getattr(diag, "constraint_name", None)
+                if physical and (
+                    getattr(diag, "schema_name", None) != "distri"
+                    or getattr(diag, "table_name", None) != table
+                ):
+                    raise Problem(500, "PERSISTENCE_FAILURE") from None
                 if constraint not in references and constraint != key_constraint:
                     raise Problem(500, "PERSISTENCE_FAILURE") from None
                 if time.monotonic() >= deadline:
@@ -66,13 +71,36 @@ def post[T](
                             return winner, False
                 except SQLAlchemyError:
                     raise Problem(503, "DATABASE_UNAVAILABLE") from None
-                if table == "receipt" and constraint == key_constraint:
+                if (table == "receipt" or physical) and constraint == key_constraint:
                     # A previous destination may be outside the current grant.
                     raise Problem(409, "IDEMPOTENCY_CONFLICT") from None
                 if constraint in references:
                     if table == "delivery_closure":
                         raise Problem(409, "DELIVERY_CLOSED") from None
                     raise Problem(409, "DUPLICATE_REFERENCE") from None
+                raise Problem(500, "PERSISTENCE_FAILURE") from None
+            if state in ("23503", "23514") and physical:
+                # b001 raises unnamed violations. Only these two guard failures
+                # are expected after catalogue and sold-line validation.
+                code = {
+                    (
+                        "sale",
+                        "Insufficient sellable stock",
+                    ): "INSUFFICIENT_SELLABLE_STOCK",
+                    ("customer_return", "Return exceeds sale"): "EXCESS_RETURN",
+                }.get((table, getattr(diag, "message_primary", None)))
+                context = getattr(diag, "context", None) or ""
+                if (
+                    state == "23514"
+                    and code
+                    and context.startswith(
+                        (
+                            "PL/pgSQL function distri.guard_posting() ",
+                            "PL/pgSQL function guard_posting() ",
+                        )
+                    )
+                ):
+                    raise Problem(409, code) from None
                 raise Problem(500, "PERSISTENCE_FAILURE") from None
             if state == "23514" and table == "receipt":
                 # b001 guard_posting raises unnamed check violations.

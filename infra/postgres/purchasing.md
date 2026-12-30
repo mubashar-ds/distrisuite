@@ -1,7 +1,7 @@
 # Authorized purchasing and onboarding
 
 C1 records supplier bills. **Posting an invoice never changes physical stock.**
-Opening inventory belongs to initial setup. See [receiving and reconciliation](receiving.md) for physical deliveries, closure and stock. Sales and return inspection APIs remain planned.
+Opening inventory belongs to initial setup. See [receiving and reconciliation](receiving.md) for physical deliveries, closure and stock, and [sales and inspected returns](sales.md) for dispatch and restocking.
 
 ## Running the application
 

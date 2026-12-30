@@ -44,6 +44,12 @@ _CAPABILITIES = text("""
        )
        AND NOT EXISTS (
            SELECT FROM (VALUES
+             ('sale', ARRAY['business_id','sale_ref','warehouse','currency','line_count',
+                'actor','request_key','payload_hash']),
+             ('sale_line', ARRAY['business_id','sale_ref','line_no','sku','pack','factor',
+                'packs','unit_price','batch','expires_on']),
+             ('customer_return', ARRAY['business_id','return_ref','sale_ref','line_no',
+                'units','damaged','actor','request_key','payload_hash']),
              ('purchase_invoice', ARRAY['business_id','invoice_ref','supplier','currency',
                 'line_count','actor','request_key','payload_hash']),
              ('receipt', ARRAY['business_id','receipt_ref','invoice_ref','warehouse',
@@ -68,17 +74,55 @@ _CAPABILITIES = text("""
                                ('sale'),('customer_return')) AS postings(rel)
            WHERE has_column_privilege('distri.' || rel,'posted_at','INSERT')
        )
+       AND 2 = (
+           SELECT count(*) FROM pg_constraint
+           WHERE (conrelid, conname) IN (
+             ('distri.sale'::regclass,'uq_sale_business_id_request_key'),
+             ('distri.customer_return'::regclass,'uq_customer_return_business_id_request_key'))
+             AND pg_get_constraintdef(oid) = 'UNIQUE (business_id, request_key)'
+       )
+       AND EXISTS (
+           SELECT FROM pg_proc WHERE oid = 'distri.guard_posting()'::regprocedure
+             AND provolatile = 'v' AND proowner = 'distrisuite_owner'::regrole
+       )
+       -- tgtype 5 denotes a row-level AFTER INSERT trigger.
+       AND 5 = (
+           SELECT count(*) FROM pg_trigger
+           WHERE (tgrelid, tgname) IN (
+             ('distri.invoice_line'::regclass,'guard_invoice_line'),
+             ('distri.sale_line'::regclass,'guard_sale_line'),
+             ('distri.customer_return'::regclass,'guard_customer_return'),
+             ('distri.receipt_line'::regclass,'guard_receipt_line'),
+             ('distri.delivery_closure'::regclass,'guard_delivery_closure'))
+             AND tgfoid = 'distri.guard_posting()'::regprocedure
+             AND tgtype = 5 AND tgqual IS NULL AND tgenabled IN ('A','O')
+       )
        AND 3 = (
            SELECT count(*) FROM pg_trigger
            WHERE (tgrelid, tgname) IN (
-             ('distri.receipt_line'::regclass,'guard_receipt_line'),
-             ('distri.delivery_closure'::regclass,'guard_delivery_closure'),
+             ('distri.purchase_invoice'::regclass,'complete_purchase_invoice'),
+             ('distri.sale'::regclass,'complete_sale'),
              ('distri.receipt'::regclass,'complete_receipt'))
-             AND tgenabled IN ('A','O')
+             AND tgfoid = 'distri.check_document()'::regprocedure
+             AND tgtype = 5 AND tgqual IS NULL AND tgenabled IN ('A','O')
+             AND tgdeferrable AND tginitdeferred
        )
-       AND 2 = (
-           SELECT count(*) FROM pg_attribute WHERE attrelid IN ('distri.invoice_line'::regclass,'distri.receipt_line'::regclass)
+       AND 3 = (
+           SELECT count(*) FROM pg_attribute JOIN pg_attrdef
+             ON adrelid = attrelid AND adnum = attnum
+           WHERE attrelid IN ('distri.invoice_line'::regclass,'distri.receipt_line'::regclass,
+                              'distri.sale_line'::regclass)
              AND attname='units' AND attgenerated='s' AND NOT attisdropped
+             AND pg_get_expr(adbin, adrelid) = '((packs)::bigint * factor)'
+       )
+       AND 5 = (
+           SELECT count(*) FROM pg_attribute JOIN pg_attrdef
+             ON adrelid = attrelid AND adnum = attnum
+           WHERE attrelid IN ('distri.purchase_invoice'::regclass,'distri.receipt'::regclass,
+                              'distri.delivery_closure'::regclass,'distri.sale'::regclass,
+                              'distri.customer_return'::regclass)
+             AND attname='posted_at' AND attnotnull AND NOT attisdropped
+             AND pg_get_expr(adbin, adrelid) = 'now()'
        )
 """)
 

@@ -372,7 +372,7 @@ tests also verify tenant keys, revision SQL and the two receiving scenarios.
 
 ### Isolated PostgreSQL tests
 
-Use a trusted local PostgreSQL 18 installation with `initdb`, `pg_ctl` and
+Use Node.js 26 on PATH and a trusted local PostgreSQL 18 installation with `initdb`, `pg_ctl` and
 `postgres`, a writable private temporary directory and a non-root account
 that can start a local server. The [suite](../../integration/test_postgres.py)
 runs separately from offline discovery. On Windows, set the binary directory
@@ -409,5 +409,10 @@ disposable cluster for receipt races, closure, stock history, authorization
 and filtered supplier reports. It exercises non-origin sessions and unexpected
 table and column grants only on that temporary cluster, then verifies recovery
 and unchanged stock. It also checks movement bounds at microsecond precision.
-CI requires at least 64 live tests, including 18 receiving tests, with no skips.
 See the [workflow and API examples](receiving.md).
+
+The [sales suite](../../integration/test_sales_api.py) uses a fifth temporary
+cluster to test [dispatch, inspections and replay](sales.md), including both
+invoice scenarios, concurrent requests and Node.js parsing of raw HTTP output.
+CI requires at least 86 live tests including 18 receiving and 22 sales tests,
+and 120 offline tests including seven C3 contracts. Skipped tests fail both jobs.

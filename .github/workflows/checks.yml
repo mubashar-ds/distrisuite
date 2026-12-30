@@ -42,7 +42,7 @@ jobs:
         run: uv run --locked --no-sync ruff check .
       - name: Check formatting
         run: uv run --locked --no-sync ruff format --check .
-      - name: Run offline tests and require movement filter coverage
+      - name: Require access, posting and sales contract coverage
         run: |
           uv run --locked --no-sync python - <<'PY'
           import unittest
@@ -51,8 +51,11 @@ jobs:
           access = unittest.defaultTestLoader.loadTestsFromName("test_access_and_posting")
           if access.countTestCases() < 17:
               raise SystemExit("Missing mandatory access and posting coverage")
+          sales = unittest.defaultTestLoader.loadTestsFromName("test_sales_contracts")
+          if sales.countTestCases() < 7:
+              raise SystemExit("Missing mandatory sales and inspection contracts")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 113:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 120:
               raise SystemExit("Incomplete offline coverage")
           PY
       - name: Build demo
@@ -112,6 +115,11 @@ jobs:
           version: '0.14.0'
           enable-cache: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
       - name: Install PostgreSQL 18 tools without creating a system cluster
         run: |
           set -euo pipefail
@@ -135,12 +143,13 @@ jobs:
 
           suite = unittest.defaultTestLoader.discover("integration")
           minimum = {"test_postgres": 10, "test_business_model": 18,
-                     "test_purchasing_api": 18, "test_receiving_api": 18}
+                     "test_purchasing_api": 18, "test_receiving_api": 18,
+                     "test_sales_api": 22}
           for module, count in minimum.items():
               cases = unittest.defaultTestLoader.loadTestsFromName(module)
               if cases.countTestCases() < count:
                   raise SystemExit(f"Missing mandatory coverage in {module}")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 64:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 86:
               raise SystemExit("Incomplete PostgreSQL integration coverage")
           PY

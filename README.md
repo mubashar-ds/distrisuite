@@ -77,7 +77,13 @@ The [PostgreSQL 18 development guide](infra/postgres/README.md) covers the optio
 
 The [provisioning controller](scripts/provision_local_db.py) can install disabled application and migration roles. Login activation requires separate review. Alembic switches to the non-login owner inside each migration transaction and keeps its version table in `distri_meta`. See the [readiness workflow](infra/postgres/README.md#api-readiness) and [isolated PostgreSQL tests](infra/postgres/README.md#isolated-postgresql-tests).
 
-Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) covers purchasing, partial receipts, sales and inspected returns. Read-only views reconstruct stock and supplier discrepancies from posted facts. Milestone C1 adds authorized catalogue reads and atomic purchase invoices under `/api/v1/businesses/{business_id}`. A separate administrative command handles onboarding. Billing never adds physical stock. [Receiving and reconciliation](infra/postgres/receiving.md) adds physical receipts, explicit closure, stock history and supplier exposure. Sales and return posting APIs are planned for C3. The dashboard still uses the offline receiving engine.
+Release 2 is in progress. The [persistent business model](infra/postgres/business-model.md) reconstructs stock and supplier discrepancies from posted facts. The local API has 21 authenticated operations under `/api/v1/businesses/{business_id}`.
+
+- [Purchasing](infra/postgres/purchasing.md) covers catalogue reads and atomic purchase invoices. A separate administrative command handles onboarding. Billing never adds physical stock.
+- [Receiving and reconciliation](infra/postgres/receiving.md) covers receipts, delivery closure, stock history and supplier exposure.
+- [Sales and inspected returns](infra/postgres/sales.md) completes the INV-104 sequence above. It also follows a synthetic sale of 20 cartons through inspection of 10 returned bottles. Eight go back on sale, two are held and supplier exposure stays at PKR 20000.0000.
+
+The dashboard still uses the independent offline receiving engine.
 
 ### Tests and dashboard build
 

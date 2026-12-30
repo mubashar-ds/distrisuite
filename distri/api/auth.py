@@ -28,6 +28,10 @@ Operation = Literal[
     "inventory:read",
     "movements:read",
     "reconciliation:read",
+    "sales:post",
+    "sales:read",
+    "returns:post",
+    "returns:read",
 ]
 bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
 

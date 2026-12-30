@@ -115,7 +115,7 @@ reads and there is no cross-request snapshot.
   transaction timestamps returned in UTC. Ordering uses timestamp, kind,
   source reference and source line. This identifies evidence even for tied
   timestamps. It does not establish commit order. Deltas are signed changes.
-  Sales and returns are readable view kinds. Their posting APIs are deferred.
+  [Sales and inspected returns](sales.md) use these same movements.
 - Reconciliation gives invoice totals and one row per original billed line.
   While open, outstanding equals billed less received and confirmed shortage
   is zero. After closure, outstanding is zero and the gap is confirmed.

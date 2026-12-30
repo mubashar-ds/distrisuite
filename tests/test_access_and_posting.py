@@ -284,7 +284,7 @@ class SecurityTests(IsolatedAsyncioTestCase):
             if path.startswith("/api/v1/")
             for operation in methods.values()
         ]
-        self.assertEqual(len(secured), 15)
+        self.assertEqual(len(secured), 21)
         for operation in secured:
             self.assertEqual(operation["security"], [{"HTTPBearer": []}])
             self.assertTrue(
