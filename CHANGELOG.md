@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 · Unreleased
+## 0.2.0 
 
 [Release notes and upgrade guidance](docs/releases/v0.2.0.md)
 
