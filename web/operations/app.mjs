@@ -28,11 +28,20 @@ const errors = {
   INVALID_INPUT:"Check quantities, references, decimals and date formats.",
   INVALID_INTERVAL:"The end must be later than the start.",
   FORBIDDEN:"This operation is outside your permissions.",
-  NOT_FOUND:"The document or warehouse is unavailable."
+  NOT_FOUND:"The document or warehouse is unavailable.",
+  WORKSPACE_LIMIT:"This demonstration workspace has reached its entry limit. Existing records remain available.",
+  TOO_MANY_REQUESTS:"Too many requests at once. Wait a few seconds and try again."
 };
-function explain(error) {
-  if (!(error instanceof Failure)) return "Could not complete the request. Check the local server and retry.";
-  return (errors[error.message] || "Request failed. Check the local server and try again.") + (error.id?" · Request "+error.id:"");
+// The local launcher and the hosted demonstration open the same workspace.
+const local = {
+  help:"Check the local server and try again.",
+  role:"Local operator",
+  exit:"Sign out",
+  leave:expired=>signIn(expired?"Session expired. Sign in again to recover any pending operation.":undefined)
+};
+function explain(error, help) {
+  if (!(error instanceof Failure)) return "Could not complete the request. "+help;
+  return (errors[error.message] || "Request failed. "+help) + (error.id?" · Request "+error.id:"");
 }
 
 function signIn(message="Use the temporary code you chose when starting the demo.") {
@@ -92,7 +101,7 @@ function guide() {
     ].map(text=>el("li",{},text))),closeButton());
 }
 
-function workspace(session) {
+export function workspace(session, host=local) {
   const api=connect(session), writer=api.writer;
   const can=operation=>session.operations.includes(operation);
   const menu=screens(session.operations);
@@ -103,13 +112,13 @@ function workspace(session) {
     active=false;
     clearTimeout(expiry);
     reads?.abort();
-    signIn(expired?"Session expired. Sign in again to recover any pending operation.":undefined);
+    host.leave(expired);
   }
   const main=el("main",{tabIndex:-1});
   const nav=el("nav",{id:"navigation","aria-label":"Workspace"});
   const sidebar=el("aside",{},brand(),nav,div("profile",div("avatar",session.actor[0].toUpperCase()),
-    div("item",strong(title(session.actor)),el("small",{},"Local operator")),
-    button("Sign out",()=>end(),"quiet","logout")));
+    div("item",strong(title(session.actor)),el("small",{},host.role)),
+    button(host.exit,()=>end(),"quiet","logout")));
   const toggle=button("Menu",()=>{
     const opened=nav.classList.toggle("open");
     toggle.setAttribute("aria-expanded",opened);
@@ -129,8 +138,8 @@ function workspace(session) {
       toggle.setAttribute("aria-expanded","false");
     }
   };
-  const head=el("header",{},toggle,div("source",icon("warehouse"),session.name),div("actions",mode(session.populated?"Populated demo":"Guided demo"),
-    !session.populated && can("invoices:post") && button("Walkthrough",guide,"secondary","guide")));
+  const head=el("header",{},toggle,div("source",icon("warehouse"),session.name),div("actions",host.status,mode(host.mode || (session.populated?"Populated demo":"Guided demo")),
+    !host.guide && !session.populated && can("invoices:post") && button("Walkthrough",guide,"secondary","guide")));
   root.replaceChildren(div("shell",sidebar,div("workspace",head,main)));
   const refresh=()=>go(state.view,state.ref,state.filters);
   function expired(error) {
@@ -150,14 +159,15 @@ function workspace(session) {
       note("No confirmation was received, so your last entry may already have been saved. New entries are paused until its result is known."),
       button("Review retry",()=>confirm(writer.pending,[],true))));
     if (loading) main.append(el("p",{role:"status",className:"empty"},"Loading current records…"));
-    else if (error) main.append(panel("Current figures unavailable",el("p",{role:"alert"},explain(error)),
+    else if (error) main.append(panel("Current figures unavailable",el("p",{role:"alert"},explain(error,host.help)),
       div("actions",button("Retry",refresh),button("Clear filters",()=>go(state.view),"secondary"))));
     else {
-      const ctx={state,can,go,data,confirm,evidence,zone:session.time_zone,populated:session.populated,
+      const ctx={state,can,guided:Boolean(host.guide),go,data,confirm,evidence,zone:session.time_zone,populated:session.populated,
         product:sku=>data.products.find(p=>p.sku===sku)?.product_name??sku,
         warehouse:id=>data.warehouses.find(w=>w.warehouse===id)?.name??id,
         supplier:id=>data.suppliers.find(s=>s.supplier===id)?.name??id};
       names=ctx;
+      if (host.guide && !session.populated) main.append(host.guide(api.reader(reads.signal),state.view,go));
       main.append(...render[state.view](ctx).filter(Boolean));
     }
   });
@@ -198,7 +208,7 @@ function workspace(session) {
         receipt?table(["Product","#Received","#Sellable","#Held"],doc.lines.map(l=>[l.sku,n(l.units),n(l.sellable),n(l.held)])):
           div("totals",pair("Returned",n(doc.returned_units)),pair("Restocked",n(doc.good_returned_units)),pair("Customer damage",n(doc.damaged_units))),
         div("actions",button(receipt?doc.invoice_ref:doc.sale_ref,()=>{dialog.close();go(receipt?"receiving":"returns",receipt?doc.invoice_ref:doc.sale_ref);}),closeButton()));
-    } catch(error) { if(current() && !expired(error)) modal("Document unavailable",note(explain(error)),closeButton()); }
+    } catch(error) { if(current() && !expired(error)) modal("Document unavailable",note(explain(error,host.help)),closeButton()); }
   }
 
   function confirm(op,summary,retry=false) {
@@ -217,7 +227,7 @@ function workspace(session) {
           dialog.close();
           go(state.view,state.ref,state.filters);
         } else {
-          modal("Posting failed",el("p",{role:"alert"},explain(error)),closeButton());
+          modal("Posting failed",el("p",{role:"alert"},explain(error,host.help)),closeButton());
         }
         return;
       } finally { if (active) dialog.oncancel=null; }
@@ -240,5 +250,6 @@ function workspace(session) {
     cancel.focus();
   }
   go("overview");
+  return {refresh, end};
 }
-signIn();
+if (!document.documentElement.dataset.hosted) signIn();

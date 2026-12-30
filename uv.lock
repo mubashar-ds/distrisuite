@@ -165,6 +165,10 @@ dev = [
     { name = "httpx" },
     { name = "ruff" },
 ]
+hosted = [
+    { name = "alembic" },
+    { name = "httpx" },
+]
 migrations = [
     { name = "alembic" },
 ]
@@ -184,6 +188,10 @@ requires-dist = [
 dev = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "ruff" },
+]
+hosted = [
+    { name = "alembic", specifier = ">=1.20.1,<2" },
+    { name = "httpx", specifier = ">=0.29.0" },
 ]
 migrations = [{ name = "alembic", specifier = ">=1.20.1,<2" }]
 

@@ -71,7 +71,7 @@ function overview(ctx) {
         link("Review discrepancies →",()=>go("reconciliation")))),
     panel(null,div("row",el("h2",{},"Recent stock activity"),link("All movements →",()=>go("movements"))),
       activity(ctx,moves)),
-    !moves.length && financial && panel("Start the distribution walkthrough",
+    !moves.length && financial && !ctx.guided && panel("Start the distribution walkthrough",
       note("Record the sample invoice, receive two deliveries, then follow the goods through dispatch and inspection."),
       button("Open purchasing",()=>go("purchasing"),"primary","purchasing"))
   ];
