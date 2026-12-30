@@ -62,7 +62,8 @@ def list_sales(
     after: Cursor | None = None,
     limit: Limit = 50,
 ) -> Page[c.SaleSummary]:
-    """List assigned warehouses with sales:read. ISO timestamp start inclusive, end exclusive."""
+    """List sales from assigned warehouses with sales:read.
+    The start timestamp is inclusive and the end timestamp is exclusive."""
     return read(
         factory, sales.summaries, access, warehouse, sale_ref, start, end, after, limit
     )

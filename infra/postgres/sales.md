@@ -104,8 +104,11 @@ Use one supported [currency](../../distri/api/contracts.py) and decimal text
 with up to 12 whole and four fractional digits. The price is per base unit,
 including for cartons. Zero is allowed for promotions. Each line value is
 generated units × selling price. The total sums these values using 48-digit
-Decimal precision and renders four places. Keep currencies separate. Sales
-value measures revenue before any cost or refund calculation.
+Decimal precision and renders four places. Keep currencies separate.
+
+Gross sale value represents the original selling value of dispatched
+goods. It does not establish collected cash, accounting revenue
+recognition, profit or adjustments for subsequent refunds.
 
 ### Inspect goods against the sale
 
