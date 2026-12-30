@@ -10,10 +10,65 @@ from uuid import uuid4
 
 import httpx
 
+from demo.__main__ import main
 from demo.server import ORIGIN, create_demo
 from demo.setup import catalogue, isolated_business
 from distri.main import app
 from integration.cluster import Cluster
+
+
+class DemoCode(IsolatedAsyncioTestCase):
+    async def test_launcher_and_session_accept_exact_boundaries(self):
+        self.enterContext(patch.dict(os.environ))
+        for length in (8, 64):
+            code = "!" + token_hex(31)[: length - 2] + "~"
+            with (
+                patch("sys.argv", ["demo"]),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("demo.__main__.getpass", return_value=code),
+                patch("demo.__main__.socket.socket"),
+                patch("demo.__main__.serve") as serve,
+            ):
+                main()
+                self.assertTrue(serve.call_args.args[-1] == code)
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=create_demo(catalogue(), code)),
+                base_url=ORIGIN,
+                trust_env=False,
+            ) as client:
+                response = await client.post(
+                    "/session", headers={"Origin": ORIGIN}, json={"code": code}
+                )
+                self.assertEqual(response.status_code, 200)
+
+    def test_launcher_and_factory_reject_invalid_codes_before_startup(self):
+        valid = token_hex(32)
+        for code in (
+            " " + valid + " ",
+            "",
+            valid[:7],
+            valid + "x",
+            " " + valid,
+            valid + " ",
+            "a b" + valid[:8],
+            valid[:8] + "\t",
+            valid[:8] + "\n",
+            valid[:8] + "\x7f",
+            "é" * 8,
+            "📦" * 33,
+        ):
+            with (
+                patch("sys.argv", ["demo"]),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("demo.__main__.getpass", return_value=code),
+                patch("demo.__main__.socket.socket") as listener,
+                patch("demo.__main__.serve"),
+            ):
+                with self.assertRaisesRegex(SystemExit, "ASCII"):
+                    main()
+                listener.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "ASCII"):
+                create_demo(catalogue(), code)
 
 
 class DemoLifecycle(TestCase):
@@ -105,6 +160,21 @@ class DemoBoundary(IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(token, response.text)
+
+    async def test_session_never_trims_or_echoes_a_supplied_code(self):
+        for value in (" " + self.code, self.code + " ", self.code + "📦", None):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(
+                    app=create_demo(self.business, self.code)
+                ),
+                base_url=ORIGIN,
+                trust_env=False,
+            ) as client:
+                result = await client.post(
+                    "/session", headers={"Origin": ORIGIN}, json={"code": value}
+                )
+                self.assertEqual(result.status_code, 401)
+                self.assertEqual(result.content, b"")
 
     async def test_same_run_reauthentication_and_fresh_issuer(self):
         async def session(client):

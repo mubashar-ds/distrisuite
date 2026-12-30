@@ -2,8 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { number, money, signed, timestamp } from "../web/operations/format.mjs";
 import { conversion } from "../web/operations/forms.mjs";
-import { pages, posting, Failure, journalSlot } from "../web/operations/api.mjs";
+import { pages, posting, Failure, journalSlot, validCode } from "../web/operations/api.mjs";
 import { screens, eligible, latest, loadData, details } from "../web/operations/state.mjs";
+
+test("demo codes accept only 8 to 64 visible ASCII characters, without trimming",()=>{
+  for(const size of [8,64]) assert.ok(validCode("!"+"a".repeat(size-2)+"~"));
+  for(const value of ["","a".repeat(7),"a".repeat(65)," "+"a".repeat(64)+" ",
+    " aaaaaaaa","aaaaaaaa ","a bbbbbb","aaaaaaaa\n","aaaaaaaa\t","é".repeat(8),"📦".repeat(33)])
+    assert.ok(!validCode(value));
+});
 
 test("decimal display preserves large counts, leading zeros in fractions and sign", () => {
   assert.equal(number("9007199254740993"), "9,007,199,254,740,993");
@@ -107,7 +114,7 @@ test("broken later pages never return a partial list",async()=>{
   await assert.rejects(pages(async()=>({items:[],next_cursor:"bad"}),"/sales"));
 });
 
-test("receiving starts on a pending line and preserves explicit selections",async()=>{
+test("receiving prefers pending invoices and preserves explicit invoice selection",async()=>{
   const invoices=[{invoice_ref:"A"},{invoice_ref:"Z"}];
   const api={
     all:async(path,query)=>{
@@ -121,6 +128,30 @@ test("receiving starts on a pending line and preserves explicit selections",asyn
   assert.equal(pending.review.path,"/purchase-invoices/A/reconciliation");
   const chosen=await details(api,{invoices},{view:"receiving",ref:"Z"});
   assert.equal(chosen.review.path,"/purchase-invoices/Z/reconciliation");
+});
+
+test("receiving starts on the first outstanding line by number, even with gaps",async()=>{
+  const lines=[
+    {line_no:1,sku:"water",billed:"100",received:"100",outstanding:"0"},
+    {line_no:2,sku:"juice",billed:"200",received:"150",outstanding:"50"},
+    {line_no:3,sku:"soap",billed:"300",received:"300",outstanding:"0"}
+  ];
+  const api={get:async()=>({closed:false,lines}),all:async()=>[{pack:"each",factor:1}]};
+  const load=()=>details(api,{invoices:[{invoice_ref:"A"}]},{view:"receiving",ref:"A"});
+  assert.equal((await load()).receivingLine,2);
+  lines[1].line_no=7;
+  lines.push({line_no:9,sku:"water",outstanding:"12"});
+  assert.equal((await load()).receivingLine,7);
+});
+
+test("closed and fully received open invoices offer no new receipt",async()=>{
+  for(const closed of [false,true]) {
+    const api={get:async()=>({closed,lines:[{line_no:1,sku:"water",outstanding:"0"}]}),
+      all:async()=>assert.fail("No packaging needed")};
+    const data=await details(api,{invoices:[{invoice_ref:"A"}]},{view:"receiving",ref:"A"});
+    assert.equal(data.receivingLine,undefined);
+    assert.equal(data.review.closed,closed);
+  }
 });
 
 test("return limits use exact base units",()=>{

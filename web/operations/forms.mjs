@@ -97,12 +97,15 @@ export function tradeForm(ctx, sale) {
 export function receivingForm(ctx) {
   const {data, product} = ctx;
   const {lines,invoice_ref:id} = data.review;
+  if (data.receivingLine==null)
+    return panel("Fully received",note("No units are outstanding. The delivery remains open until explicitly closed."));
+  const byNumber = new Map(lines.map(row=>[String(row.line_no),row]));
   const pack = select("pack",[]);
-  const change = () => pack.replaceChildren(...data.packs[lines[line.value-1].sku].map((p,i)=>option(i,packLabel(p))));
-  const line = select("line",lineOptions(lines,product),null,change);
+  const change = () => pack.replaceChildren(...data.packs[byNumber.get(line.value).sku].map((p,i)=>option(i,packLabel(p))));
+  const line = select("line",lineOptions(lines,product),data.receivingLine,change);
   change();
   function estimate(v) {
-    const source = lines[v.line-1];
+    const source = byNumber.get(v.line);
     const choice = data.packs[source.sku][v.pack];
     if (!choice) return {error:"Choose a pack size."};
     const result = conversion(v.packs,choice.factor,v.damaged);
@@ -122,13 +125,13 @@ export function receivingForm(ctx) {
     field("Receipt reference",ref("ref")),warehouse(data),field("Invoice line",line),field("Pack size",pack),
     field("Packs delivered",count("packs")),field("Damaged base units",units("damaged",true))
   ],v=>{
-    const source = lines[v.line-1];
+    const source = byNumber.get(v.line);
     const {error}=estimate(v);
     if (error) return error;
     return {path:invoicePath(id)+"/receipts",body:{receipt_ref:v.ref,warehouse:v.warehouse,
       lines:[{invoice_line_no:source.line_no,sku:source.sku,...packValues(data.packs[source.sku][v.pack],v),damaged:v.damaged}]},
       warning:"This receipt will add physical stock against "+id+". Damaged units will be held."};
-  },!ctx.populated && id==="INV-PK-001" && lines[0].sku==="00001"?[
+  },!ctx.populated && id==="INV-PK-001" && byNumber.get("1")?.sku==="00001"?[
     ["Load first delivery",{ref:"GR-1",line:1,warehouse:"A",pack:0,packs:60,damaged:"12"}],
     ["Load second delivery",{ref:"GR-2",line:1,warehouse:"A",pack:0,packs:38,damaged:"4"}]
   ]:[],v=>{

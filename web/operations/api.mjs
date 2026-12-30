@@ -21,6 +21,7 @@ async function request(url, headers, body, signal) {
   return response.json();
 }
 
+export const validCode = code => /^[!-~]{8,64}$/.test(code);
 export const login = code => request("/session", {}, {code});
 
 export async function pages(get, path, filters = {}) {

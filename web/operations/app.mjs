@@ -1,4 +1,4 @@
-import { login, connect, Failure } from "./api.mjs";
+import { login, connect, Failure, validCode } from "./api.mjs";
 import { views, screens, latest, loadData, details } from "./state.mjs";
 import { el, div, button, panel, badge, pair, strong, note, field, icon, table } from "./ui.mjs";
 import { number as n, title } from "./format.mjs";
@@ -40,15 +40,28 @@ function signIn(message="Use the temporary code you chose in PowerShell.") {
   dialog.close();
   dialog.oncancel=null;
   dialog.replaceChildren();
-  const code=el("input",{type:"password",required:true,autoComplete:"off",maxLength:64});
+  const rule="Use 8–64 visible ASCII characters without spaces.";
+  const code=el("input",{type:"password",required:true,autoComplete:"off"});
   const submit=el("button",{className:"primary"},"Open workspace");
   const alert=el("p",{role:"alert"},message);
+  // Password fields silently discard line breaks before submit.
+  code.onpaste = event => {
+    if (/[\r\n]/.test(event.clipboardData.getData("text"))) {
+      event.preventDefault();
+      alert.textContent=rule;
+    }
+  };
   const form=el("form",{autoComplete:"off"},mode(),el("h1",{},"Distribution operations"),alert,field("Demo code",code),submit);
   root.replaceChildren(div("login",div("gate",brand(),form,note("Local session · Synthetic data only"))));
   code.focus();
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
+    if (!validCode(code.value)) {
+      alert.textContent=rule;
+      code.focus();
+      return;
+    }
     submit.disabled=true;
     try {
       const session=await login(code.value);

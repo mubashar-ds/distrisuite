@@ -18,13 +18,15 @@ from distri.api.errors import install_errors
 from distri.api.receiving_contracts import Movement
 from distri.api.runtime import Database, lifespan
 from distri.db.models import InventoryMovement, SupplierDiscrepancy
-from distri.main import liveness, readiness
+from distri.main import VERSION, liveness, readiness
 from distri.services.projections import money, scoped
 from integration.identities import Identities
 
 HOST = "127.0.0.1"
 PORT = 8071
 ORIGIN = f"http://{HOST}:{PORT}"
+CODE_RULE = "Use 8–64 visible ASCII characters without spaces."
+
 READ = ["warehouses:read", "skus:read", "inventory:read", "movements:read"]
 MANAGE = READ + [
     "suppliers:read",
@@ -40,6 +42,14 @@ MANAGE = READ + [
     "returns:read",
     "returns:post",
 ]
+
+
+def valid_code(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and 8 <= len(value) <= 64
+        and all("!" <= char <= "~" for char in value)
+    )
 
 
 def totals(session, access, warehouse, sku):
@@ -132,6 +142,8 @@ def recent(session, access):
 
 
 def create_demo(business, code, viewer=False, *, populated=False):
+    if not valid_code(code):
+        raise ValueError(CODE_RULE)
     run = secrets.token_hex(16)
     operations = READ if viewer else MANAGE
     actor = "observer" if viewer else "manager"
@@ -141,7 +153,13 @@ def create_demo(business, code, viewer=False, *, populated=False):
         actor: {"actor": actor, "businesses": {str(business.business_id): grant}}
     }
     os.environ.update(issuer.environment)
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        version=VERSION,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.state.database = Database()
     install_errors(app)
     for module in (routes, receiving, sales):
@@ -191,9 +209,7 @@ def create_demo(business, code, viewer=False, *, populated=False):
         except (ValueError, RecursionError):
             return Response(status_code=400)
         supplied = data.get("code") if isinstance(data, dict) else None
-        if not isinstance(supplied, str) or not secrets.compare_digest(
-            supplied.encode(errors="surrogatepass"), code.encode()
-        ):
+        if not valid_code(supplied) or not secrets.compare_digest(supplied, code):
             next_try = time.monotonic() + 2
             return Response(status_code=401)
         expires = int(time.time()) + 3600

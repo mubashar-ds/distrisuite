@@ -7,7 +7,7 @@ from getpass import getpass
 
 import uvicorn
 
-from demo.server import HOST, ORIGIN, PORT, create_demo
+from demo.server import CODE_RULE, HOST, ORIGIN, PORT, create_demo, valid_code
 from demo.setup import isolated_business
 
 
@@ -23,10 +23,10 @@ def main():
     if not sys.stdin.isatty():
         raise SystemExit("Run from an interactive terminal.")
     code = getpass(
-        "Choose a temporary demo code (8–64 characters, do not reuse a password): "
+        f"Choose a temporary demo code. {CODE_RULE} Never reuse a password: "
     )
-    if not 8 <= len(code.strip()) <= 64:
-        raise SystemExit("Expected 8–64 characters.")
+    if not valid_code(code):
+        raise SystemExit(CODE_RULE)
     with socket.socket() as listener:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
