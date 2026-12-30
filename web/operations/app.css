@@ -111,7 +111,6 @@ input::placeholder { color:#637885 }
 dialog { width:min(470px,93%); color:inherit; padding:26px; max-height:90dvh }
 dialog::backdrop { background:#08253396 }
 dialog>*+* { margin-top:16px }
-pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--paper); padding:14px }
 li { margin-bottom:10px }
 .login { min-height:100dvh; display:grid; place-items:center; padding:22px; background:var(--nav) }
 .gate { width:min(100%,425px); min-width:0 }

@@ -11,7 +11,7 @@ const browser = spawn(chrome,["--headless=new","--disable-background-networking"
   "--no-first-run","--no-default-browser-check","--disable-sync","--disable-extensions",
   "--user-data-dir="+profile,"--remote-debugging-port=0","about:blank"],{stdio:"ignore",windowsHide:true});
 const errors = [];
-const directory="artifacts/d3/"+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
+const directory="artifacts/browser/"+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
 let requests=0;
 const populated=mode==="populated";
 let socket, seq=0;
@@ -80,6 +80,8 @@ async function capture(name) {
 async function post(sample,kind,outcome) {
   if(sample) await click("Load "+sample);
   await click("Review "+kind);
+  await visible("Confirm posting");
+  assert.ok(!/false|undefined|null/.test(await evaluate("document.querySelector('dialog').innerText")),"Stray value in review");
   await click("Confirm posting");
   await visible(outcome);
   await wait(()=>evaluate("!!document.querySelector('main section') && !document.body.innerText.includes('Loading current')"),"projections");
@@ -257,9 +259,45 @@ async function manager() {
   await call("Page.reload");
   await login();
   await click("Review retry");
+  await visible("Check your last entry");
+  // The operator sees the business document, never the wire request or its key.
+  const dialog=await evaluate("document.querySelector('dialog').innerText");
+  for(const text of ["GR-1","INV-PK-001","Karachi Central","60 × carton (12) = 720 units · 12 damaged","may already have been saved"])
+    assert.ok(dialog.includes(text),"Recovery summary lacks "+text);
+  const stored=await evaluate("sessionStorage.getItem(sessionStorage.key(0))");
+  assert.equal(await evaluate("sessionStorage.length"),1);
+  assert.ok(!dialog.includes(JSON.parse(stored).key) && !/[{}]|purchase-invoices/.test(dialog),"Raw request exposed");
+  for(const width of [320,390,1440]) {
+    await size(width,900);
+    await delay(60);
+    assert.ok(await evaluate("(()=>{const d=document.querySelector('dialog');return d.scrollWidth<=d.clientWidth && document.documentElement.scrollWidth<=innerWidth;})()"),"dialog overflow at "+width);
+    await capture("recovery-"+width);
+  }
+  await size(1440,1000);
+  await key("Escape");
+  await visible("Posting result unconfirmed");
+  assert.equal(await evaluate("sessionStorage.getItem(sessionStorage.key(0))"),stored,"Cancel must keep the original request");
+  // A refused retry proves nothing about the original. Keep the same request and key.
+  await evaluate(`{
+    const original=window.fetch;
+    window.fetch=async (...args)=>{
+      if (!args[0].endsWith("/receipts")) return original(...args);
+      window.fetch=original;
+      window.refusedKey=args[1].headers["Idempotency-Key"];
+      return Response.json({error:{code:"FORBIDDEN"}},{status:403});
+    };
+  }`);
+  await click("Review retry");
+  await click("Retry original");
+  await wait(()=>evaluate("!!window.refusedKey && !document.querySelector('dialog').open"),"refused retry");
+  await visible("Posting result unconfirmed");
+  assert.equal(await evaluate("refusedKey"),JSON.parse(stored).key);
+  assert.equal(await evaluate("sessionStorage.getItem(sessionStorage.key(0))"),stored,"Refusal must keep the original request");
+  await click("Review retry");
   await click("Retry original");
   await visible("708 sellable");
   await visible("480");
+  assert.equal(await evaluate("sessionStorage.length"),0);
   console.log("Recovered GR-1 after lost response and reload");
   await capture("receiving");
   await post("second delivery","receipt","452 sellable");

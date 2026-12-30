@@ -6,7 +6,7 @@ The deployed [Cloudflare Worker](cloudflare/README.md) fetches the dashboard fro
 
 [main.bicep](main.bicep) provisions one `StorageV2` account with `Standard_LRS` redundancy in an existing resource group. It defaults to the group's region, derives the account name from the group ID and outputs only `storageAccountName`.
 
-We used the Azure CLI separately to enable static website hosting, assign the `Storage Blob Data Contributor` role at the `$web` container scope through Azure RBAC and upload `dist/index.html` to `$web`. The site uses `index.html` as its index document.
+Three steps are done separately with the Azure CLI: enabling static website hosting, assigning the `Storage Blob Data Contributor` role at the `$web` container scope through Azure RBAC and uploading `dist/index.html` to `$web`. The site uses `index.html` as its index document.
 
 Automated publishing and OpenID Connect (OIDC) authentication for CI are planned. The current workflow validates the template and builds the dashboard without deploying it.
 

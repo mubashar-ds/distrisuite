@@ -2,6 +2,68 @@
 
 The operational application keeps the documents that explain a balance. A receipt records a count, a sale records a withdrawal and a return records an inspection. PostgreSQL calculates the balance from those facts. A supplier bill never enters the stock ledger.
 
+## Key design decisions
+
+### PostgreSQL enforces the stock rules
+
+**Problem.** A check made in application code can be out of date by the time the document is saved.
+
+**Approach.** Constraints and triggers check billed limits, sellable stock and returned quantities inside the posting transaction. A deferred check confirms at commit that every line is present.
+
+**Benefit.** The rules apply to every write made by the application role. A failed rule rolls back the whole document.
+
+**Trade-off.** Some rules live in PL/pgSQL, so they need tests against a real PostgreSQL server. The API recognizes several of these failures by their message text, so the [migration](../migrations/versions/b001_business_model.py) and [posting service](../distri/services/posting.py) must change together.
+
+**Evidence.** [Database model tests](../integration/test_business_model.py) cover incomplete documents, excess receipts and rollback.
+
+### Balances are rebuilt from posted documents
+
+**Problem.** A separately stored balance can drift from the documents that explain it.
+
+**Approach.** Receipts, sales, returns and opening counts are the only stock records. Views calculate movements, balances and supplier discrepancies from them.
+
+**Benefit.** Each balance can be traced to its source documents, and there is no second total to repair.
+
+**Trade-off.** Reads cost more as history grows. The sale check also reads the balance while holding its lock, so long histories can lengthen waits between competing sales. This has not been measured at production volume.
+
+**Evidence.** The [restart test](../integration/test_business_model.py) rebuilds the same position from stored records.
+
+### Competing sales wait for each other
+
+**Problem.** Two sales can each see enough stock when only one can be filled.
+
+**Approach.** A sale line takes a transaction lock for its business, warehouse and SKU, then rechecks the balance. An advisory lock provides this because no stored balance row exists to lock.
+
+**Benefit.** Sellable stock cannot go negative, while sales of other products or from other warehouses can normally proceed.
+
+**Trade-off.** Receipts and returns skip this lock because they only add sellable stock. A sale can therefore be refused when the goods it needs are in a receipt that has not yet committed.
+
+**Evidence.** [Sales tests](../integration/test_sales_api.py) race final units, opposite product orders and a simultaneous return. [Competing transactions](#competing-transactions) lists every lock.
+
+### A repeated request cannot post twice
+
+**Problem.** A connection can fail after the database commits, leaving the operator unsure whether to enter the document again.
+
+**Approach.** Each posting carries a unique key and a digest of its content. The browser keeps the pending request and blocks new entries until its result is known.
+
+**Benefit.** Repeating the original request returns the saved document without another stock movement.
+
+**Trade-off.** Recovery depends on the original key, the same operator and current permissions. If the browser tab's storage is lost, someone must check the records by reference.
+
+**Evidence.** The [browser test](../integration/browser.mjs) drops a successful response, reloads and retries. [One posting](#one-posting-including-a-lost-response) follows each step.
+
+### The public page is separate from the application
+
+**Problem.** A public example should not expose an application designed for one trusted local operator.
+
+**Approach.** The website serves one generated HTML file with no scripts, database or link to the application.
+
+**Benefit.** Visitors can see the idea without setup, and the public page has no operational data or write access.
+
+**Trade-off.** The page uses its own [replay engine](../distri/receiving.py) and cannot show live workflows. It also shows the supplier amount only after closure, while the application counts inbound damage as soon as it is received.
+
+**Evidence.** [Sales tests](../integration/test_sales_api.py) run INV-104 through the application and compare its final stock, damage and shortage with the replay engine.
+
 ## Two paths to the browser
 
 ```mermaid
@@ -63,14 +125,14 @@ Composite foreign keys include the business. A SKU identifies a product variant 
 
 The [models](../distri/db/models.py), [initial migration](../migrations/versions/b001_business_model.py) and [data dictionary](../infra/postgres/business-model.md) describe the stored keys and the three invoker-rights views. Whole pack counts and factors produce generated integer units. PostgreSQL numeric prices and Python Decimal calculations preserve up to four price decimals. The API transmits financial amounts and potentially large unit totals as strings. [Browser formatting](../web/operations/format.mjs) preserves decimal digits and uses BigInt for counts.
 
-The overview aggregates movements and supplier lines independently within one SQL statement. This avoids multiplying rows and keeps currency groups separate. Warehouse or product filters suppress the business-wide financial report. Separate requests, including recent activity, can observe different commits. Recomputing from history avoids a second writable balance but can cost more as the ledger grows. The client still retrieves complete matching registers even when it renders just 25 movements at a time.
+The overview aggregates movements and supplier lines independently within one SQL statement. This avoids multiplying rows and keeps currency groups separate. Warehouse or product filters suppress the business-wide financial report. Separate requests, including recent activity, can observe different commits. The client still retrieves complete matching registers even when it renders just 25 movements at a time.
 
 ## One posting, including a lost response
 
 1. The operator reviews a [form](../web/operations/forms.mjs) and confirms. The [client](../web/operations/api.mjs) snapshots the path and body, creates an `Idempotency-Key` and journals them in tab session storage before sending. A per-request correlation ID identifies one HTTP attempt. The idempotency key identifies the operation across attempts.
 2. FastAPI validates the request contract and [verifies the signed identity](../distri/api/auth.py). The [receipt route](../distri/api/receiving.py) requires one key and a permitted action. The [service](../distri/services/receiving.py) checks scope and computes a digest over the versioned business request, including its target. Actor identity is checked separately.
 3. A fresh SQLAlchemy transaction checks [runtime capabilities](../distri/api/runtime.py) and looks for an authorized prior result. A new receipt inserts its header and numbered lines. Database checks guard conversions, billed limits and completeness. The service builds the response from stored facts. The [posting transaction](../distri/services/posting.py) must commit before HTTP 201. A failed commit cannot leave a partial document.
-4. If the commit succeeds but the response is lost, the browser blocks new submissions. Reload the same tab, sign back in to the same run and choose **Review retry → Retry original**. The journal is scoped to run, business, actor and warehouse assignments. The bearer stays in memory.
+4. If the commit succeeds but the response is lost, the browser blocks new submissions. Reload the same tab, sign back in to the same run and choose **Review retry**. The dialog summarizes the pending document and **Retry original** resends it unchanged. The journal is scoped to run, business, actor and warehouse assignments. The bearer stays in memory.
 5. The server reauthorizes the operation. A unique key per business and posting table, the stored actor and the matching digest allow HTTP 200 with the original document. No second receipt or movement is inserted. Changed requests or unauthorized actors cannot recover that document. A uniqueness race is resolved in a fresh transaction after rollback.
 
 A denied retry cannot establish whether the original committed. If the journal is lost, inspect the original reference and ledger before doing anything else. A failed dashboard refresh after a confirmed response calls for a new read. [Browser acceptance](../integration/browser.mjs) drops a successful GR-1 response, reloads and checks that both deliveries, sale and return leave exactly four movements.
