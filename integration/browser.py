@@ -23,7 +23,8 @@ def main():
 
 
 def exercise(chrome, business, *, viewer, populated):
-    code = token_hex(24)
+    # Exercise both accepted input boundaries through the browser and /session.
+    code = token_hex(4 if viewer else 32)
     with TemporaryDirectory(prefix="distri-browser-") as profile:
         app = create_demo(business, code, viewer, populated=populated)
         server = uvicorn.Server(
