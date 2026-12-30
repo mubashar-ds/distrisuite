@@ -1,34 +1,46 @@
 # DistriSuite
 
-**Every delivery accounted for. Every discrepancy explained.**
+**Know what arrived, what you can sell and what to raise with your supplier.**
 
-A supplier bills 1,200 bottles. Two trucks deliver 1,176. Sixteen arrive damaged. How many can the warehouse dispatch, and what should purchasing raise with the supplier?
+A supplier bills 1,200 bottles. Two trucks deliver 1,176, and sixteen of those are damaged. The invoice says 1,200, but the warehouse can sell only 1,160.
 
-DistriSuite connects purchase invoices to physical receipts, sales and inspected returns. In this synthetic example, **1,160 bottles are ready to sell** after receiving. Once the delivery closes, purchasing can review **PKR 20,000** in damage and shortages. Each quantity traces back to a document.
+DistriSuite helps distributors and wholesalers keep the supplier's bill separate from the physical count. Staff record each delivery, close it once the supplier has finished, then dispatch goods and inspect returns. In this example purchasing has 40 bottles to raise with the supplier, worth **PKR 20,000** at the invoice price. That amount is a starting point for review. No claim has been approved and no money recovered. Every quantity traces back to a recorded document.
 
-**[Run the local interactive operations demo](demo/README.md)** · **[View the public read-only INV-104 demo](https://distrisuite.mubashar.tech/)**
+**[View the public read-only example](https://distrisuite.mubashar.tech/)** · **[Run the interactive demo locally](demo/README.md)** · **[Read the business case](docs/business-case.md)**
 
-The interactive application runs on your machine with disposable PostgreSQL. The public website serves a separate static example. Both use fictional data.
+![Closed invoice INV-PK-001 with 1,200 billed, 1,176 received, 16 damaged, 24 missing and PKR 20,000 potential exposure](docs/images/supplier-reconciliation.png)
 
-![Populated operations dashboard showing 9,124 sellable units, 15 held and PKR 4,128 potential supplier exposure](docs/images/operations-overview.png)
+Built with Python, FastAPI, PostgreSQL and plain JavaScript. The interactive application currently runs only on your own machine and uses fictional data.
 
 ## Follow one delivery
 
-Start the [five-minute walkthrough](demo/README.md#five-minute-customer-walkthrough) as manager. Follow **INV-PK-001** from an empty warehouse in Karachi.
+The [five-minute walkthrough](demo/README.md#five-minute-customer-walkthrough) follows **INV-PK-001** from an empty warehouse in Karachi.
 
 | Decision | What the operator sees |
 | --- | --- |
-| Record the bill | 100 cartons × 12 bottles × PKR 500 per bottle. The PKR 600,000 invoice adds zero stock. |
-| [Count the delivery](docs/images/receiving-preview.png) | The first 720 bottles include 12 damaged. The second 456 include four damaged. Held goods stay on site and unavailable for dispatch. |
-| [Close the delivery](docs/images/supplier-reconciliation.png) | The last 24 bottles change from pending to confirmed missing. Stock stays unchanged. |
+| Record the bill | 100 cartons × 12 bottles × PKR 500 per bottle. The PKR 600,000 invoice adds no stock. |
+| [Count the delivery](docs/images/receiving-preview.png) | The first 720 bottles include 12 damaged. The second 456 include four damaged. Damaged goods stay on site, held and unavailable for dispatch. |
+| Close the delivery | The last 24 bottles change from outstanding to confirmed missing. Stock stays unchanged. |
 | Dispatch a sale | 240 bottles leave sellable stock. The gross sale value is PKR 144,000. |
 | [Inspect a return](docs/images/customer-returns.png) | Of ten returned, eight go back on sale and two go on hold. The supplier amount stays unchanged. |
 
-The [final balance](docs/images/mobile-overview.png) is **928 sellable + 18 held = 946 on site**. The [business case](docs/business-case.md) shows the arithmetic and distinguishes potential supplier exposure from approved compensation.
+The [final balance](docs/images/mobile-overview.png) is **928 sellable + 18 held = 946 on site**. The [business case](docs/business-case.md) shows the arithmetic and explains what the amounts do and do not mean.
 
-### Explore a populated business
+## Three separate examples
 
-Start with `--populated` for three suppliers, 12 products, [two warehouses](docs/images/warehouse-inventory.png) and 219 stock movements. Compare 240 pending units with 48 confirmed missing. Trace any balance to its source documents. Add `--viewer` for a read-only Karachi observer with no prices or supplier reports.
+Each example has its own fictional data and prices. Their figures do not add up to one business.
+
+| Example | Where | What it shows |
+| --- | --- | --- |
+| [INV-104](#follow-invoice-inv-104) | Public website, read-only | One soap invoice in USD, from opening stock to a customer return |
+| INV-PK-001 | Local, guided | The delivery above, entered step by step from an empty warehouse |
+| Populated workspace | Local, `--populated` | Three suppliers, 12 products, [two warehouses](docs/images/warehouse-inventory.png) and 219 stock movements in PKR |
+
+![Populated workspace overview with 9,124 sellable units, 15 held and PKR 4,128 potential supplier exposure](docs/images/operations-overview.png)
+
+*The populated workspace. These totals are unrelated to INV-PK-001.*
+
+Add `--viewer` for a read-only Karachi observer who sees stock without prices or supplier reports.
 
 ## Run and test locally
 
@@ -69,7 +81,7 @@ The [browser modules](web/operations/) use native JavaScript. FastAPI validates 
 - **Concurrent sales share a limit.** PostgreSQL serializes withdrawals for each warehouse and product, then checks sellable stock. A failed line rolls back the document.
 - **A lost response can be recovered.** Sign back in on the same tab and retry the original request. A matching authorized replay returns the committed document without another movement.
 
-See the [architecture and engineering evidence](docs/architecture.md), [data model](infra/postgres/business-model.md), [receiving rules](infra/postgres/receiving.md) and [sales and returns](infra/postgres/sales.md).
+See the [key design decisions](docs/architecture.md#key-design-decisions) and their trade-offs, the [data model](infra/postgres/business-model.md), [receiving rules](infra/postgres/receiving.md) and [sales and returns](infra/postgres/sales.md).
 
 ## Verification
 
@@ -89,24 +101,24 @@ uv run --locked --no-sync python build_demo.py
 
 ## Follow invoice INV-104
 
-The [public static dashboard](https://distrisuite.mubashar.tech/) follows 120 bars of soap billed by Orchard Wholesale at USD 2.50 each. Open the generated `dist/index.html` offline and use the event buttons or arrow keys to compare the six states.
+The [public static dashboard](https://distrisuite.mubashar.tech/) follows 120 bars of soap billed by Orchard Wholesale at USD 2.50 each. The warehouse opens with 40 bars, receives 116 including four damaged, confirms four missing, sells 70 and inspects three returns. It ends with **84 sellable + 5 held = 89 on site**.
 
-| Event | Sellable | Held | On site |
-| --- | ---: | ---: | ---: |
-| Opening stock and USD 300 invoice | 40 | 0 | 40 |
-| GR-1 · 72 received, 3 damaged | 109 | 3 | 112 |
-| GR-2 · 44 received, 1 damaged | 152 | 4 | 156 |
-| CL-1 · 4 missing confirmed | 152 | 4 | 156 |
-| SO-1 · 70 sold | 82 | 4 | 86 |
-| RT-1 · 2 restocked, 1 held | 84 | 5 | 89 |
+Four damaged and four missing bars give a discrepancy of **USD 20**. The fifth held bar came from a customer and is excluded. This page shows the amount only after the delivery closes. The interactive application counts damage as soon as a receipt is recorded and adds shortages at closure. Both reach the same closing amount.
 
-Four inbound damages plus four missing units represent **USD 20** or 6.67% of billed units by quantity. The fifth held bar came from a customer. The [offline engine](distri/receiving.py) replays a single SKU, deduplicates identical events and checks returns against cumulative sales. The interactive application links returns to individual sale lines.
+To view the page offline, run `build_demo.py` and open `dist/index.html`. The [replay engine](distri/receiving.py) behind it is separate from the interactive application.
 
 ## Deployment and limits
 
 [Azure Storage](infra/README.md) and a [Cloudflare Worker](infra/cloudflare/README.md) serve only the generated HTML. No operational service is publicly hosted.
 
-The local launcher supports one temporary operator per run. Interactive entry is single-line. You can inspect multiline documents. Posting corrections, held-stock release, transfers, write-offs, claim settlement, accounting and refunds are outside this version. See the [release notes](docs/releases/v0.2.0.md) for further limits and upgrade guidance.
+The local launcher supports one temporary operator per run. The interface creates single-line documents and displays multiline ones. These capabilities are outside this version:
+
+- Receiving more than was billed, or receiving goods that are not on an invoice
+- Correcting posted documents, releasing held stock, transfers and write-offs
+- Approving or settling supplier claims
+- Tax, accounting, customer payments and refunds
+
+See the [release notes](docs/releases/v0.2.0.md) for further limits and upgrade guidance.
 
 The [hosted demo plan](docs/hosted-demo-plan.md) describes proposed visitor isolation and operating controls. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
 

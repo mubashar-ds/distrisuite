@@ -1,6 +1,6 @@
 # What happened to 1,200 billed bottles?
 
-Indus Distribution needs to promise stock to customers and explain a short delivery to its supplier. The two decisions use different numbers. In the [local guided demo](../demo/README.md), invoice **INV-PK-001** ends with **928 bottles available for dispatch** and **PKR 20,000 for supplier review**. All parties, goods and prices are synthetic.
+Indus Distribution needs to promise stock to customers and explain a short delivery to its supplier. The two decisions use different numbers. In the [local guided demo](../demo/README.md), invoice **INV-PK-001** ends with **928 bottles available for dispatch** and **PKR 20,000 for supplier review**. All parties, goods and prices are fictional. Prices are illustrative and differ between the project's examples, even for the same product code.
 
 ## Reconcile the delivery
 
@@ -23,15 +23,17 @@ Once the supplier confirms completion, the operator closes the delivery. The war
 
 - The warehouse holds 16 damaged bottles from the supplier. At PKR 500 each they represent **PKR 8,000**.
 - Another 24 bottles never arrived. The confirmed shortage represents **PKR 12,000**.
-- **PKR 20,000** is potential exposure. No claim, credit, compensation or recovered cash has been recorded.
+- **PKR 20,000** is potential exposure, meaning the invoice value of goods that arrived damaged or not at all. It is an amount to review with the supplier. No claim, credit, compensation or recovered cash has been recorded.
 
 ![Closed invoice showing 16 damaged, 24 missing and the two components of PKR 20,000](images/supplier-reconciliation.png)
 
 ## Follow the sale and return
 
-SO-1 dispatches 20 cartons, or 240 bottles, at PKR 600 each. **PKR 144,000** is gross sale value. The record establishes neither cash collection, profit nor accounting revenue.
+SO-1 dispatches 20 cartons, or 240 bottles, at PKR 600 each. **PKR 144,000** is gross sale value, the selling price of the goods dispatched. It does not show cash collected, profit or accounting revenue.
 
-Of ten returned bottles, inspection puts eight back on sale and two on hold. The customer can still return up to **230** bottles against that sale line. Check the closing position three ways.
+Of ten returned bottles, inspection puts eight back on sale and two on hold. The customer can still return up to **230** bottles against that sale line. The return changes stock only. It does not reduce the recorded sale value or pay a refund.
+
+Check the closing position three ways.
 
 | Check | Calculation |
 | --- | --- |
@@ -42,6 +44,13 @@ Of ten returned bottles, inspection puts eight back on sale and two on hold. The
 The two newly held bottles came from the customer. Supplier exposure stays **PKR 20,000**.
 
 ![Customer return RT-1 linked to SO-1 with eight restocked, two held and 230 still returnable](images/customer-returns.png)
+
+## What this example leaves out
+
+- **Extra goods.** A receipt above the billed quantity is rejected. Promotional or free goods can be received only if the supplier's invoice lists them, for example as a zero-price line.
+- **Tax and other charges.** Amounts use the unit prices entered. Tax, discounts and freight are not calculated.
+- **What happens to held goods.** Damaged stock stays on hold. Releasing it, writing it off or returning it to the supplier is not supported yet.
+- **Claims and payments.** Agreeing a claim with the supplier, receiving a credit and paying a customer refund all happen outside the application.
 
 ## Five-minute presentation
 
@@ -55,4 +64,4 @@ Start a fresh guided manager run. Review each sample before confirming it.
 | 3:00–4:00 | **Sales** · Post the sample dispatch of 240 bottles. | How many can we still sell? |
 | 4:00–5:00 | **Customer returns** · Inspect ten. Open **Overview** and trace RT-1 in **Stock movements**. | Why do we hold 18 bottles while only 16 count as inbound damage? |
 
-[View the final overview at mobile width](images/mobile-overview.png) · [Review the automated scenario](../integration/test_operational_demo.py) · [Return to the project](../README.md)
+[View the final overview at mobile width](images/mobile-overview.png) · [See the automated scenario](../integration/test_operational_demo.py) · [Return to the project](../README.md)

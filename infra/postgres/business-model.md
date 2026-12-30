@@ -78,8 +78,11 @@ so Alembic never proposes creating a projection as a table.
 - Store posting time as database-supplied `timestamptz`. Keep the business
   time zone for local reporting and expiry as a calendar date. Batch and expiry
   are optional on opening, receipt and sale lines. Availability is checked at
-  warehouse and SKU level. Lot-specific allocations, expiry blocks, currency
-  membership and valid IANA zone checks belong to a later workflow.
+  warehouse and SKU level. Lot allocation and expiry blocking are not implemented.
+- Onboarding checks the business currency against the supported list and the time
+  zone against the IANA names known to both Python and PostgreSQL. The API applies
+  the same currency list to invoices and sales. The base table constraint only
+  checks for a three-letter code.
 
 ### Posting, retries and contention
 
@@ -93,11 +96,13 @@ The views rebuild from source records on every query, including after restart.
 Opening, purchase, receipt, closure, sale and inspection records each carry
 an actor, posting time, request key and 64-character lowercase hexadecimal
 payload digest. Unique keys are scoped by business and operation (the table).
-A duplicate key fails even if the document reference changes. Milestone C
-must authenticate the actor, compute a canonical digest, return the committed
-result for an identical retry and reject changed payloads. After a uniqueness
-failure roll back before looking up the previous request. Returning an API
-result from an aborted transaction is unsafe.
+A duplicate key fails even if the document reference changes. The API
+[authenticates the actor](../../distri/api/auth.py) and computes a canonical
+digest. An identical retry by the same actor returns the committed document.
+A changed payload is rejected. After a uniqueness failure the
+[posting service](../../distri/services/posting.py) rolls back and looks up the
+earlier request in a fresh transaction, because an aborted one cannot supply
+a reliable result.
 
 The [revision](../../migrations/versions/b001_business_model.py) uses two
 invoker-rights trigger functions. One checks document completeness. The other
@@ -106,8 +111,9 @@ rechecks totals after waiting. Use **READ COMMITTED** for posting. The guard
 rejects fixed snapshots. The lock scopes are business plus invoice for
 receipts and closure, business plus warehouse and SKU for withdrawals, and
 business plus sale for returns. A hash collision can cause extra waiting.
-Only sales reduce stock. They cannot reduce the held bucket. Sort multi-item
-writes consistently and handle deadlock rollback and bounded retries in C.
+Only sales reduce stock. They cannot reduce the held bucket. The API inserts
+sale lines in SKU order to reduce deadlocks. It retries a deadlock or
+serialization rollback at most twice.
 
 Primary and unique constraints index business-scoped references, document
 lines, conversions and request keys. Two composite unique keys allow receipt
@@ -132,9 +138,11 @@ before adding a materialized balance or additional indexes.
   authorized setup function and its separate login.
 - Every foreign key carries `business_id`. This protects reference integrity.
   The shared database role can still read across businesses and select a tenant
-  on insert. C1 verifies the actor and scopes catalogue and invoice requests
-  to the permitted business, with warehouse filtering on warehouse lists. [C2](receiving.md) scopes receipts and stock to assigned warehouses and reserves closure and reconciliation for business-wide grants. Evaluate row
-  security before hosting mutually untrusted tenants. Database owners remain
+  on insert. The API verifies the actor and limits catalogue and invoice requests
+  to the permitted business. It limits [receipts and stock](receiving.md),
+  [sales and returns](sales.md) to assigned warehouses. Delivery closure and
+  supplier reconciliation need business-wide grants. Evaluate row security
+  before hosting mutually untrusted tenants. Database owners remain
   privileged. The audit evidence is append-only under the application role.
 
 ## Migration and verification
@@ -162,7 +170,7 @@ development and customer databases out of this exercise. A future persistent
 rollout requires independent target verification, a backup and recovery plan,
 authorized migration settings and separate approval.
 
-## Acceptance examples and limits
+## Worked examples and limits
 
 The [fixtures](../../distri/scenarios.py) use the existing receiving replay as
 the reference for every step. Values are per base unit.
@@ -172,12 +180,16 @@ the reference for every step. Values are per base unit.
 | INV-104 | 40 | 120 | 116 | 84 | 5 | 89 | 4 | 4 | USD 20 |
 | INV-PK-001 | 0 | 1,200 | 1,176 | 1,160 | 16 | 1,176 | 16 | 24 | PKR 20,000 |
 
-INV-104 includes a sale of 70 and a return of three with one damaged.
+The INV-104 row includes a sale of 70 and a return of three with one damaged.
+The INV-PK-001 row stops at delivery closure. The
+[business case](../../docs/business-case.md) continues it through a sale and return.
 INV-PK-001 bills 100 cartons of 12 bottles at PKR 500 per bottle. The two
 receipts contain 60 and 38 cartons with 12 and four damaged bottles.
 
-Business interviews still need to validate packaging, currencies, warehouse
-practices and supplier claims. The invoice line remains a stable link for
-future claims. Pending inspections, corrections, releases from hold, transfers,
-fractional stock, tax, exchange rates, settlement and accounting integrations
-are outside this revision. Purchasing is implemented in C1. C2 covers receiving and reconciliation. [C3](sales.md) uses the same model for dispatch and inspection. Release acceptance belongs to D.
+The packaging, currency, warehouse and supplier claim assumptions have not yet
+been validated with distributors. The invoice line provides a stable reference
+if claims are added. Pending inspections, corrections, releases from hold,
+transfers, fractional stock, tax, exchange rates, settlement and accounting
+integrations are not modeled. The [purchasing](purchasing.md),
+[receiving](receiving.md) and [sales and returns](sales.md) guides describe the
+workflows built on these tables.

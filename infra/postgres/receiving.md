@@ -22,7 +22,7 @@ receivable or recovery has been recorded.
 
 ## Access and operations
 
-Use the [C1 bearer identity and server-side policy](purchasing.md#identity-configuration).
+Use the [bearer identity and server-side policy](purchasing.md#identity-configuration).
 Every suffix follows `/api/v1/businesses/{business_id}`. Add only the listed
 operations needed by each actor to the business grant. A warehouse assignment
 alone grants no operations. A purchase grant alone grants no receipt rights.
@@ -78,12 +78,16 @@ For GR-2 use a fresh key, receipt reference GR-2, 38 packs and `"damaged":"4"`.
 Batch and expiry are optional evidence. Expiry is a calendar date. No lot
 allocation, expiry enforcement or availability by lot is provided.
 
-- Use 1 to 200 lines within 128 KiB. References, SKU and batch use the C1 code
-  grammar. Preserve leading zeros. No client actor, supplier or tenant fields.
+- Use 1 to 200 lines within 128 KiB. References, SKU and batch follow the
+  [identifier rules](purchasing.md#http-contract). Preserve leading zeros. No client actor, supplier or tenant fields.
 - Match the exact invoice line and SKU. Each physical pack and factor must be
   an existing version for that SKU. For individual bottles use a registered
   pack such as `each` with factor 1. A line may be split across lots, receipts,
   packs and warehouses. The cumulative limit applies per billed line.
+- A receipt that would take a line above its billed quantity is rejected with
+  409 `EXCESS_RECEIPT` and records nothing. Extra, substituted or promotional
+  goods missing from the invoice cannot be received. Goods billed at a zero
+  price can.
 - PostgreSQL generates base units as packs times factor. Damage is a required
   nonnegative decimal integer string in base units, at most the generated
   units. All damage is held. The remainder is sellable.
@@ -132,8 +136,7 @@ reads and there is no cross-request snapshot.
   An SKU filter excludes other lines even from the group sum. No conversion
   or addition across currencies occurs.
 
-**Browser contract.** C1 `BilledLine.units` changed from number to string before
-release. All generated quantities, cumulative counts, balances and signed
+**Number formats.** All generated quantities, cumulative counts, balances and signed
 deltas are decimal integer strings at every magnitude. Parse with `BigInt`
 when needed. Line numbers, packs and factors remain bounded integers.
 Money is always decimal text with four fractional digits in responses.

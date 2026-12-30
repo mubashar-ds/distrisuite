@@ -42,9 +42,9 @@ return adds to held inventory without charging the supplier.
 
 ## Access and HTTP contract
 
-Use the [existing operator policy](purchasing.md) and bearer authentication.
+Use the [operator policy](purchasing.md#identity-configuration) and bearer authentication.
 Every route is relative to `/api/v1/businesses/{business_id}`. Give each operator
-only the necessary operations and warehouse codes. No new grant is implicit.
+only the necessary operations and warehouse codes. No operation implies another.
 
 | Method and path | Required operation | Assigned warehouse and result |
 | --- | --- | --- |
@@ -108,7 +108,8 @@ Decimal precision and renders four places. Keep currencies separate.
 
 Gross sale value represents the original selling value of dispatched
 goods. It does not establish collected cash, accounting revenue
-recognition, profit or adjustments for subsequent refunds.
+recognition or profit. A later return updates stock and leaves the sale value
+unchanged. No refund is calculated or paid.
 
 ### Inspect goods against the sale
 
@@ -190,7 +191,8 @@ uv run --locked --no-sync python -m unittest discover -s tests -v
 uv run --locked --no-sync python -W error -m unittest discover -s integration -v
 ```
 
-C3 uses b002 unchanged. No startup migration runs. The operational check
+Sales and returns need no migration beyond `b002`, and the application never
+migrates at startup. The operational check
 verifies effective grants, database-owned timestamps, generated conversions,
 request uniqueness and enabled posting and completeness triggers. The tests
 use fresh synthetic clusters and signed requests. The maximum case compares

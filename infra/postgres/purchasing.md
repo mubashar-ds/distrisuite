@@ -1,6 +1,6 @@
-# Authorized purchasing and onboarding
+# Purchasing, API access and onboarding
 
-C1 records supplier bills. **Posting an invoice never changes physical stock.**
+The purchasing API records what a supplier billed. **Posting an invoice never changes physical stock.**
 Opening inventory belongs to initial setup. See [receiving and reconciliation](receiving.md) for physical deliveries, closure and stock, and [sales and inspected returns](sales.md) for dispatch and restocking.
 
 ## Running the application
@@ -12,8 +12,8 @@ onboarding, migration or administrator credentials to it. Run on loopback
 during local development. Protect bearer traffic with TLS outside a trusted
 local test. Do not expose the documentation or operational API publicly.
 
-The existing liveness and readiness contracts are unchanged. Readiness checks
-application connectivity, identity and schema usage. Independently verify
+Liveness does not contact the database. Readiness checks application
+connectivity, identity and schema usage. Independently verify
 revision `b002` in an authorized migration context before accepting traffic.
 After authorization the application also checks each actual business transaction,
 including retries and reconciliation. It verifies the database and role, the
@@ -231,12 +231,12 @@ digits, dots, underscores, hyphens or colons. Example key `purchase-inv-pk-001`.
 }
 ```
 
-**Pre-release C1 contract correction.** The response field `lines[].units` now
-always uses a decimal integer string, including ordinary quantities. Convert
-with `BigInt` in JavaScript. Input packs and factors remain JSON integers.
+The response field `lines[].units` is always a decimal integer string,
+including for ordinary quantities. Convert it with `BigInt` in JavaScript.
+Input packs and factors are JSON integers.
 The result has one line with `"units": "1200"` and a total of
 `"600000.0000"` PKR. It creates zero physical movements. Missing quantities
-remain pending until a future explicit closure. No supplier claim is created.
+remain pending until the delivery is closed. No supplier claim is created.
 
 Use 1–200 lines and a body of at most 128 KiB. Only existing suppliers and
 exact SKU, pack and factor versions are accepted. Counts are positive signed

@@ -333,9 +333,11 @@ restart loops during database outages.
 
 The SQLAlchemy 2.x application engine uses Psycopg 3 and connects on first checkout.
 Each engine in each application process can retain five pooled connections and
-open five more during peaks. The pool waits up to 10 seconds for a connection
-and checks reused connections before checkout. The engine owner must dispose
-of it at shutdown.
+open five more during peaks. The API builds its engine with operational limits
+and waits up to three seconds for a pooled connection. An engine built without
+them waits up to 10 seconds, the general default in `create_app_engine`.
+Reused connections are checked before checkout. The engine owner must dispose
+of the engine at shutdown.
 
 Use a fresh session per operation. `with session_factory.begin() as session:`
 commits on success, rolls back on failure and closes the session. Online
@@ -414,5 +416,5 @@ See the [workflow and API examples](receiving.md).
 The [sales suite](../../integration/test_sales_api.py) uses a fifth temporary
 cluster to test [dispatch, inspections and replay](sales.md), including both
 invoice scenarios, concurrent requests and Node.js parsing of raw HTTP output.
-CI requires at least 86 live tests including 18 receiving and 22 sales tests,
-and 120 offline tests including seven C3 contracts. Skipped tests fail both jobs.
+CI enforces minimum test counts for both suites and fails if any test is skipped.
+The [workflow](../../.github/workflows/checks.yml) holds the current minimums.
