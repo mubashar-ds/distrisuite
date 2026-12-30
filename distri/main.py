@@ -12,6 +12,7 @@ from distri.api.errors import install_errors
 from distri.api.receiving import router as receiving_router
 from distri.api.routes import router
 from distri.api.runtime import Database, lifespan
+from distri.api.sales import router as sales_router
 from distri.db.readiness import database_ready
 
 READINESS_TIMEOUT = 4.0
@@ -34,6 +35,7 @@ app.state.database = Database()
 install_errors(app)
 app.include_router(router)
 app.include_router(receiving_router)
+app.include_router(sales_router)
 
 
 @app.get(
