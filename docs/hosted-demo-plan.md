@@ -1,6 +1,6 @@
 # Decision proposal for public operational access
 
-**Superseded by an implementation.** The [hosted demonstration](hosted-demo.md) follows this proposal and records its chosen design, measurements and limits. It is not deployed. The original proposal is kept below for its reasoning.
+**Superseded by an implementation.** The [hosted demonstration](hosted-demo.md) follows this proposal and records its chosen design, measurements and limits. [Branded hosting](branded-hosting.md) covers its public address. The original proposal is kept below for its reasoning.
 
 Keep the [public INV-104 dashboard](https://distrisuite.mubashar.tech/) available as read-only HTML. Keep [interactive operations](../demo/README.md) on loopback. A future hosted experience needs independent visitor workspaces and a measured operating budget before a provider or deployment configuration can be chosen.
 
