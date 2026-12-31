@@ -57,17 +57,23 @@ jobs:
           demo = unittest.defaultTestLoader.loadTestsFromName("test_operational_demo")
           if demo.countTestCases() < 10:
               raise SystemExit("Missing mandatory demo coverage")
+          hosted = unittest.defaultTestLoader.loadTestsFromName("test_hosted")
+          if hosted.countTestCases() < 37:
+              raise SystemExit("Missing mandatory hosted session coverage")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 131:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 168:
               raise SystemExit("Incomplete offline coverage")
           PY
       - name: Check operational client
         run: |
-          for file in web/operations/*.mjs; do node --check "$file"; done
+          for file in web/operations/*.mjs web/hosted/*.mjs; do node --check "$file"; done
           set -o pipefail
           node --test --test-reporter=tap tests/operations.test.mjs | tee "$RUNNER_TEMP/client.tap"
           grep -qx '# skipped 0' "$RUNNER_TEMP/client.tap"
           test "$(awk '/^# pass / {print $3}' "$RUNNER_TEMP/client.tap")" -ge 16
+          node --test --test-reporter=tap tests/hosted.test.mjs | tee "$RUNNER_TEMP/hosted.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/hosted.tap"
+          test "$(awk '/^# pass / {print $3}' "$RUNNER_TEMP/hosted.tap")" -ge 6
       - name: Build demo
         run: uv run --locked --no-sync python build_demo.py
 
@@ -86,9 +92,13 @@ jobs:
           az bicep install --version v0.50.24
           az bicep version | grep -E '^Bicep CLI version 0\.50\.24( |$)'
       - name: Lint Bicep
-        run: az bicep lint --file infra/main.bicep
+        run: |
+          az bicep lint --file infra/main.bicep
+          az bicep lint --file infra/container-app.bicep
       - name: Compile Bicep
-        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+        run: |
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/container-app.bicep --stdout > /dev/null
 
   worker:
     runs-on: ubuntu-24.04
@@ -108,7 +118,7 @@ jobs:
 
   postgres-integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       DISTRI_TEST_PG_BIN: /usr/lib/postgresql/18/bin
     steps:
@@ -154,12 +164,13 @@ jobs:
           suite = unittest.defaultTestLoader.discover("integration")
           minimum = {"test_postgres": 10, "test_business_model": 18,
                      "test_purchasing_api": 18, "test_receiving_api": 18,
-                     "test_sales_api": 22, "test_operational_demo": 4}
+                     "test_sales_api": 22, "test_operational_demo": 4,
+                     "test_hosted": 4}
           for module, count in minimum.items():
               cases = unittest.defaultTestLoader.loadTestsFromName(module)
               if cases.countTestCases() < count:
                   raise SystemExit(f"Missing mandatory coverage in {module}")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 90:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 94:
               raise SystemExit("Incomplete PostgreSQL integration coverage")
           PY

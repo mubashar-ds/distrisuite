@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DistriSuite · Receiving, stock and supplier reconciliation for distributors</title>
+<meta name="description" content="Try DistriSuite with a private sample warehouse. Follow a supplier delivery from invoice to customer return.">
+<link rel="stylesheet" href="/site.css">
+<link rel="icon" href="/mark.svg">
+<script type="module" src="/landing.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#choices">Skip to demonstrations</a>
+<div class="top">
+  <header class="wrap">
+    <a class="brand" href="/"><img src="/mark.svg" alt="">DistriSuite</a>
+    <nav aria-label="Main">
+      <a href="#delivery">How it works</a>
+      <a href="#engineering">Engineering</a>
+      <a href="/example">Sample report</a>
+    </nav>
+  </header>
+  <div class="wrap hero">
+    <p class="eyebrow">For distributors and wholesalers</p>
+    <h1>Know what arrived, what you can sell and what to raise with your supplier.</h1>
+    <p class="lead">DistriSuite keeps the supplier’s bill separate from the physical count, so shortages and damage never hide inside your stock figures. Open a private sample warehouse and see for yourself.</p>
+  </div>
+</div>
+<main class="wrap">
+  <section id="choices" aria-label="Demonstrations">
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div class="choices">
+      <article class="choice main">
+        <p class="tag">Explore freely</p>
+        <h2>Try Interactive Demo</h2>
+        <p>A working distribution business with three suppliers, twelve products, warehouses in Karachi and Lahore, and a history of purchases, sales and returns.</p>
+        <ul><li>Record your own purchases, deliveries and sales</li><li>Trace any balance to its source document</li></ul>
+        <button type="button" data-mode="interactive" disabled>Try Interactive Demo</button>
+      </article>
+      <article class="choice">
+        <p class="tag">About five minutes</p>
+        <h2>Guided Walkthrough</h2>
+        <p>Follow invoice INV-PK-001 from an empty warehouse. Each step explains the business decision and what changes in stock.</p>
+        <ul><li>Two deliveries, one with a shortage</li><li>A sale and an inspected customer return</li></ul>
+        <button type="button" data-mode="guided" disabled>Start Guided Walkthrough</button>
+      </article>
+      <article class="choice">
+        <p class="tag">For technical readers</p>
+        <h2>Explore Engineering</h2>
+        <p>Read how the stock rules are enforced, why balances can be trusted under concurrent sales, and what the project leaves out.</p>
+        <ul><li>Architecture and business case</li><li>Source code and published release</li></ul>
+        <a class="button" href="#engineering">Explore Engineering</a>
+      </article>
+    </div>
+    <noscript><p class="notice">The interactive demonstrations need JavaScript. The <a href="/example">sample report</a> and the engineering material below work without it.</p></noscript>
+    <p class="terms">No sign-up or installation. Your workspace is private to this browser, uses fictional data and closes after 15 minutes without activity or one hour in total. Please do not enter real business information.</p>
+  </section>
+
+  <section id="delivery">
+    <h2>One delivery, start to finish</h2>
+    <p class="intro">A supplier bills 1,200 bottles. Two trucks bring 1,176, and sixteen of those are damaged. The guided walkthrough shows how each fact is recorded.</p>
+    <dl class="figures">
+      <div><dt>Billed by the supplier</dt><dd>1,200</dd></div>
+      <div><dt>Counted on arrival</dt><dd>1,176</dd></div>
+      <div><dt>Damaged on arrival</dt><dd>16</dd></div>
+      <div><dt>Confirmed missing</dt><dd>24</dd></div>
+      <div class="total"><dt>To raise with the supplier</dt><dd>PKR 20,000</dd></div>
+    </dl>
+    <figure>
+      <img src="/images/hosted-supplier.png" alt="Supplier reconciliation for INV-PK-001, with 16 damaged, 24 missing and PKR 20,000 potential exposure" loading="lazy">
+      <figcaption>The amount is a starting point for a supplier conversation. No claim has been approved and no money recovered.</figcaption>
+    </figure>
+  </section>
+
+  <section id="engineering">
+    <h2>Explore the engineering</h2>
+    <p class="intro">Python, FastAPI and PostgreSQL with a plain JavaScript interface. The database itself enforces stock limits, and a posting that loses its reply can be retried without being recorded twice.</p>
+    <div class="links">
+      <a href="https://github.com/mubashar-ds/distrisuite/blob/main/docs/architecture.md"><strong>Architecture</strong><span>Design decisions, trade-offs and the tests behind them</span></a>
+      <a href="https://github.com/mubashar-ds/distrisuite/blob/main/docs/business-case.md"><strong>Business case</strong><span>The receiving problem and the arithmetic of one delivery</span></a>
+      <a href="https://github.com/mubashar-ds/distrisuite"><strong>Source repository</strong><span>Application, migrations and automated tests</span></a>
+      <a href="https://github.com/mubashar-ds/distrisuite/releases/tag/v0.2.0"><strong>Release v0.2.0</strong><span>What the published version includes and its limits</span></a>
+    </div>
+  </section>
+
+  <section class="report">
+    <div><h2>Prefer something to read?</h2>
+    <p>Invoice INV-104 is a one-page report that follows a soap delivery from opening stock to a customer return. It opens instantly and needs no workspace.</p></div>
+    <a class="button quiet" href="/example">View the INV-104 report</a>
+  </section>
+</main>
+<footer class="wrap">DistriSuite demonstration · All businesses, products and prices are fictional</footer>
+<dialog id="switch" aria-labelledby="switch-title">
+  <h2 id="switch-title">Replace your open workspace?</h2>
+  <p>You already have a workspace open. Starting another one closes it permanently, and you will not be able to return to its entries.</p>
+  <p id="changed" hidden>This workspace was opened in another tab after your last choice.</p>
+  <div class="actions">
+    <a class="button" href="/demo">Return to my workspace</a>
+    <button type="button" id="replace" class="quiet">Close it and start new</button>
+    <button type="button" id="cancel" class="quiet">Cancel</button>
+  </div>
+</dialog>
+</body>
+</html>

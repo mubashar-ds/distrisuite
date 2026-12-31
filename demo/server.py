@@ -141,6 +141,30 @@ def recent(session, access):
     ]
 
 
+def add_operations(app):
+    """Business routes shared by the local demo and each hosted workspace process."""
+    app.state.database = Database()
+    install_errors(app)
+    for module in (routes, receiving, sales):
+        app.include_router(module.router)
+
+    @app.get("/api/v1/businesses/{business_id}/overview")
+    def overview(
+        access: Annotated[Access, Depends(require("inventory:read"))],
+        factory: routes.Sessions,
+        warehouse: Code | None = None,
+        sku: Code | None = None,
+    ):
+        return receiving.read(factory, totals, access, warehouse, sku)
+
+    @app.get("/api/v1/businesses/{business_id}/recent-movements")
+    def activity(
+        access: Annotated[Access, Depends(require("movements:read"))],
+        factory: routes.Sessions,
+    ) -> list[Movement]:
+        return receiving.read(factory, recent, access)
+
+
 def create_demo(business, code, viewer=False, *, populated=False):
     if not valid_code(code):
         raise ValueError(CODE_RULE)
@@ -160,10 +184,7 @@ def create_demo(business, code, viewer=False, *, populated=False):
         redoc_url=None,
         openapi_url=None,
     )
-    app.state.database = Database()
-    install_errors(app)
-    for module in (routes, receiving, sales):
-        app.include_router(module.router)
+    add_operations(app)
     app.get("/health/live")(liveness)
     app.get("/health/ready", response_model=None)(readiness)
 
@@ -227,22 +248,6 @@ def create_demo(business, code, viewer=False, *, populated=False):
             "business": str(business.business_id),
             "name": business.name,
         }
-
-    @app.get("/api/v1/businesses/{business_id}/overview")
-    def overview(
-        access: Annotated[Access, Depends(require("inventory:read"))],
-        factory: routes.Sessions,
-        warehouse: Code | None = None,
-        sku: Code | None = None,
-    ):
-        return receiving.read(factory, totals, access, warehouse, sku)
-
-    @app.get("/api/v1/businesses/{business_id}/recent-movements")
-    def activity(
-        access: Annotated[Access, Depends(require("movements:read"))],
-        factory: routes.Sessions,
-    ) -> list[Movement]:
-        return receiving.read(factory, recent, access)
 
     assets = Path(__file__).resolve().parents[1] / "web" / "operations"
     app.mount("/", StaticFiles(directory=assets, html=True))

@@ -85,7 +85,9 @@ export function journalSlot({run,business,actor,warehouses}) {
 export function connect(session) {
   const {token,business} = session;
   const prefix = "/api/v1/businesses/" + business;
-  const auth = {Authorization:"Bearer " + token};
+  // A hosted workspace has no token here. Its server-side session authorizes requests,
+  // and the run lets the server refuse a tab whose workspace has been replaced.
+  const auth = token ? {Authorization:"Bearer " + token} : {"X-Workspace":session.run};
   const catalogue = new Map();
   function reader(signal) {
     const get = path => request(prefix + path, auth, undefined, signal);

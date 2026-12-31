@@ -15,6 +15,7 @@ from uuid import uuid4
 import httpx
 from alembic import command
 from alembic.config import Config
+from psycopg.sql import SQL, Literal
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
@@ -637,8 +638,11 @@ class PurchasingAPI(BusinessAPI):
 
     def test_unrelated_unique_failure_rolls_back(self):
         with self.cluster.admin() as db:
+            # Other tests share this table and may keep repeated products.
             db.execute(
-                "CREATE UNIQUE INDEX unrelated_line ON distri.invoice_line (business_id,invoice_ref,sku)"
+                SQL(
+                    "CREATE UNIQUE INDEX unrelated_line ON distri.invoice_line (business_id,invoice_ref,sku) WHERE business_id={}"
+                ).format(Literal(self.a))
             )
             try:
                 data = purchase()

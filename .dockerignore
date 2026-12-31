@@ -1,0 +1,24 @@
+# Send only what the image needs. Everything else stays on this machine,
+# including secrets, private notes, Git metadata and local databases.
+*
+!build_demo.py
+!alembic.ini
+!pyproject.toml
+!uv.lock
+!distri/
+!demo/*.py
+!hosted/
+!integration/cluster.py
+!integration/onboarding.py
+!integration/identities.py
+!scripts/
+!migrations/
+!infra/postgres/bootstrap_roles.sql
+!web/
+!docs/images/hosted-supplier.png
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.pem
+**/*.key
+**/*_password.txt
