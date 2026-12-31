@@ -76,10 +76,11 @@ flowchart TB
         S --> Q["SQLAlchemy and Psycopg"]
         Q --> DB
     end
-    subgraph Public["Read-only INV-104"]
+    subgraph Public["Public address"]
         P["Python replay"] --> H["index.html"]
         H -->|separate upload| A["Azure Storage static site"]
-        A -->|fixed origin| W["Cloudflare Worker"]
+        A -->|/index.html| W["Cloudflare Worker"]
+        C["Hosted demonstration<br>Azure Container Apps"] -->|listed paths only| W
         W --> B["Public browser"]
     end
 ```
@@ -88,7 +89,7 @@ flowchart TB
 
 [The demo server](../demo/server.py) serves the [frontend](../web/operations/), a same-origin session endpoint and two extra reads for overview and recent activity. It shares purchasing, receiving and sales routers with [the normal application](../distri/main.py). The latter has separate database and identity settings and no demo issuer. The project runs from source, so FastAPI reads the software version from [pyproject.toml](../pyproject.toml). The routing contract remains `/api/v1`.
 
-[The static generator](../build_demo.py) uses a separate in-memory engine and produces script-free HTML. The [Worker](../infra/cloudflare/worker.mjs) accepts GET and HEAD on `/` and `/index.html`, enforces HTTPS and fetches a fixed HTML origin without forwarding visitor credentials or queries. It rejects redirects, limits the response to 256 KiB and uses a five-second deadline. The [Azure website](../infra/README.md) is independently public. Only reviewed synthetic HTML belongs there. There is no route from this site to operational services.
+[The static generator](../build_demo.py) uses a separate in-memory engine and produces script-free HTML. The [Worker](../infra/cloudflare/worker.mjs) accepts GET and HEAD for it on `/index.html`, enforces HTTPS and fetches a fixed HTML origin without forwarding visitor credentials or queries. It rejects redirects, limits the response to 256 KiB and uses a five-second deadline. The [Azure website](../infra/README.md) is independently public. Only reviewed synthetic HTML belongs there. The same Worker forwards a fixed list of paths to the [hosted demonstration](hosted-demo.md), which shares no code path or origin with the report. [Branded hosting](branded-hosting.md) explains the boundary.
 
 ## Stored facts and derived quantities
 

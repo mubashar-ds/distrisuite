@@ -6,11 +6,11 @@ A supplier bills 1,200 bottles. Two trucks deliver 1,176, and sixteen of those a
 
 DistriSuite helps distributors and wholesalers keep the supplier's bill separate from the physical count. Staff record each delivery, close it once the supplier has finished, then dispatch goods and inspect returns. In this example purchasing has 40 bottles to raise with the supplier, worth **PKR 20,000** at the invoice price. That amount is a starting point for review. No claim has been approved and no money recovered. Every quantity traces back to a recorded document.
 
-**[View the public read-only example](https://distrisuite.mubashar.tech/)** · **[Run the interactive demo locally](demo/README.md)** · **[Read the business case](docs/business-case.md)**
+**[Try the interactive demo](https://distrisuite.mubashar.tech/)** · **[View the read-only example](https://distrisuite.mubashar.tech/index.html)** · **[Run it locally](demo/README.md)** · **[Read the business case](docs/business-case.md)**
 
 ![Closed invoice INV-PK-001 with 1,200 billed, 1,176 received, 16 damaged, 24 missing and PKR 20,000 potential exposure](docs/images/supplier-reconciliation.png)
 
-Built with Python, FastAPI, PostgreSQL and plain JavaScript. The interactive application currently runs only on your own machine and uses fictional data. A [container for a public demonstration](docs/hosted-demo.md) is ready for deployment but not yet hosted.
+Built with Python, FastAPI, PostgreSQL and plain JavaScript. The [public demonstration](docs/hosted-demo.md) gives each visitor a temporary workspace with fictional data. The same application also runs on your own machine.
 
 ## Follow one delivery
 
@@ -33,8 +33,8 @@ Each example has its own fictional data and prices. Their figures do not add up 
 | Example | Where | What it shows |
 | --- | --- | --- |
 | [INV-104](#follow-invoice-inv-104) | Public website, read-only | One soap invoice in USD, from opening stock to a customer return |
-| INV-PK-001 | Local, guided | The delivery above, entered step by step from an empty warehouse |
-| Populated workspace | Local, `--populated` | Three suppliers, 12 products, [two warehouses](docs/images/warehouse-inventory.png) and 219 stock movements in PKR |
+| INV-PK-001 | Public demo or local, guided | The delivery above, entered step by step from an empty warehouse |
+| Populated workspace | Public demo, or local with `--populated` | Three suppliers, 12 products, [two warehouses](docs/images/warehouse-inventory.png) and 219 stock movements in PKR |
 
 ![Populated workspace overview with 9,124 sellable units, 15 held and PKR 4,128 potential supplier exposure](docs/images/operations-overview.png)
 
@@ -94,7 +94,7 @@ uv run --locked --no-sync python -m unittest discover -s tests -v
 uv run --locked --no-sync python -W error -m unittest discover -s integration -v
 node --test tests/operations.test.mjs
 node --test tests/hosted.test.mjs
-node --test infra/cloudflare/worker.test.mjs
+node --test infra/cloudflare/worker.test.mjs infra/cloudflare/application.test.mjs
 uv run --locked --no-sync python build_demo.py
 ```
 
@@ -102,7 +102,7 @@ uv run --locked --no-sync python build_demo.py
 
 ## Follow invoice INV-104
 
-The [public static dashboard](https://distrisuite.mubashar.tech/) follows 120 bars of soap billed by Orchard Wholesale at USD 2.50 each. The warehouse opens with 40 bars, receives 116 including four damaged, confirms four missing, sells 70 and inspects three returns. It ends with **84 sellable + 5 held = 89 on site**.
+The [public static dashboard](https://distrisuite.mubashar.tech/index.html) follows 120 bars of soap billed by Orchard Wholesale at USD 2.50 each. The warehouse opens with 40 bars, receives 116 including four damaged, confirms four missing, sells 70 and inspects three returns. It ends with **84 sellable + 5 held = 89 on site**.
 
 Four damaged and four missing bars give a discrepancy of **USD 20**. The fifth held bar came from a customer and is excluded. This page shows the amount only after the delivery closes. The interactive application counts damage as soon as a receipt is recorded and adds shortages at closure. Both reach the same closing amount.
 
@@ -110,7 +110,7 @@ To view the page offline, run `build_demo.py` and open `dist/index.html`. The [r
 
 ## Deployment and limits
 
-[Azure Storage](infra/README.md) and a [Cloudflare Worker](infra/cloudflare/README.md) serve only the generated HTML. No operational service is publicly hosted.
+The interactive demonstration runs on [Azure Container Apps](docs/hosted-demo-deployment.md). The INV-104 report is served separately from [Azure Storage](infra/README.md). A [Cloudflare Worker](infra/cloudflare/README.md) puts both behind one address, as described in [branded hosting](docs/branded-hosting.md).
 
 The local launcher supports one temporary operator per run. The interface creates single-line documents and displays multiline ones. These capabilities are outside this version:
 
@@ -121,6 +121,6 @@ The local launcher supports one temporary operator per run. The interface create
 
 See the [release notes](docs/releases/v0.2.0.md) for further limits and upgrade guidance.
 
-The [hosted demonstration](docs/hosted-demo.md) gives each visitor a separate temporary database and has been tested locally in Docker. Its [deployment guide](docs/hosted-demo-deployment.md) covers Azure Container Apps. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
+The [hosted demonstration](docs/hosted-demo.md) keeps nothing after a visit and is not a service for customer data. Invoice extraction and forecasting remain future ideas. Only validated business operations can post stock.
 
 [Changelog](CHANGELOG.md) · [Local demo guide](demo/README.md) · [Engineering overview](docs/architecture.md)

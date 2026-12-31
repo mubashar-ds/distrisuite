@@ -3,7 +3,7 @@ import { el, div, button, note, panel, strong } from "./ui.mjs";
 import { views } from "./state.mjs";
 import { number, money } from "./format.mjs";
 import { journalSlot } from "./api.mjs";
-import { status, start, end, live, startMessage, endedMessage } from "./visitor.mjs";
+import { status, start, close, live, startMessage, endedMessage, ending, recall, remember, forget } from "./visitor.mjs";
 import { steps, position, facts } from "./tour.mjs";
 
 const root = document.querySelector("#app");
@@ -34,9 +34,9 @@ function choose(heading, text) {
     for (const option of options) option.disabled = true;
     try {
       await start(mode);
-      prepare();
+      prepare(true);
     } catch (error) {
-      if (error.message==="WORKSPACE_ACTIVE") return prepare();
+      if (error.message==="WORKSPACE_ACTIVE") return prepare(true);
       alert.textContent = startMessage(error.message,error.seconds);
       for (const option of options) option.disabled = false;
     }
@@ -47,21 +47,35 @@ function choose(heading, text) {
 function replaced() {
   document.title = gone+" · DistriSuite";
   gate(el("h1",{},gone),el("p",{role:"alert"},"Another tab has opened a newer workspace. Nothing in it was changed from here."),
-    button("Open the current workspace",prepare,"primary"),home());
+    button("Open the current workspace",()=>prepare(),"primary"),home());
+}
+
+function unconfirmed(left) {
+  document.title = "Closing was not confirmed · DistriSuite";
+  gate(el("h1",{},"Closing was not confirmed"),
+    el("p",{role:"alert"},"Your workspace may still be open. You can try again or return to it. Otherwise it closes after 15 minutes without activity."),
+    button("Try closing again",()=>leave(false,left),"primary"),button("Return to my workspace",()=>prepare(),"secondary"),home());
 }
 
 async function leave(expired, left) {
   open = null;
   clearInterval(beat);
-  let session;
-  if (!expired) {
-    const refused = await end(left.run).then(()=>null,error=>error.message);
-    if (refused!=="WORKSPACE_CHANGED") return location.assign("/");
-  } else session = await status().catch(()=>null);
+  let session, result;
+  if (expired) {
+    session = await status().catch(()=>null);
+    result = !live(session) ? "closed" : session.run===left.run ? "unknown" : "replaced";
+  } else {
+    gate(el("h1",{},"Closing your workspace"),el("p",{role:"status"},"This usually takes a moment."),div("progress"));
+    result = await close(left.run);
+  }
+  if (result==="unknown") return unconfirmed(left);
+  forget(left.run);
+  if (result==="closed" && !expired) return location.assign("/");
   // Only this workspace's unconfirmed entry. A newer workspace keeps its own.
   sessionStorage.removeItem(journalSlot(left));
-  if (!expired || (live(session) && session.run!==left.run)) return replaced();
-  const reason = session ? session.reason : "expired";
+  if (result==="replaced") return replaced();
+  // The server has refused this workspace, or its hour is over. Without a reply, the cause can be unknown.
+  const reason = session ? session.reason : Date.now()>=left.expires*1000 ? "expired" : null;
   choose(gone,endedMessage(reason)+" You can start a fresh demonstration.");
 }
 
@@ -124,17 +138,26 @@ function enter(session) {
   },BEAT);
 }
 
-async function prepare() {
+// `known` is true once this page has seen the workspace, so its ending needs no reminder.
+async function prepare(known=false) {
   document.title = "Preparing your workspace · DistriSuite";
   gate(el("h1",{},"Preparing your workspace"),el("p",{role:"status"},"Setting up a private warehouse with sample data. This usually takes less than half a minute."),
     div("progress"),home());
   let misses = 0;
   for (;;) {
+    const noted = recall();
     const session = await status().catch(()=>null);
+    if (live(session)) {
+      known = true;
+      remember(session);
+    }
     if (session?.state==="ready") return enter(session);
-    if (session?.state==="ended") return choose(session.reason==="failed"?"Workspace unavailable":gone,
-      endedMessage(session.reason)+" You can start a fresh demonstration.");
-    if (session?.state==="none") return choose("Choose a demonstration","Each one opens a private workspace with fictional data.");
+    const ended = session?.state==="ended";
+    const reason = ended && known ? session.reason : ending(session,noted);
+    if (ended && noted) forget(noted.run);
+    if (reason) return choose(reason==="failed"?"Workspace unavailable":gone,
+      endedMessage(reason)+" You can start a fresh demonstration.");
+    if (ended || session?.state==="none") return choose("Choose a demonstration","Each one opens a private workspace with fictional data.");
     if (!session && ++misses>=5) return choose("Workspace unavailable","The demonstration service is not responding. Please try again in a moment.");
     await new Promise(resolve=>setTimeout(resolve,1000));
   }

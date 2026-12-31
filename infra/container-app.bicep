@@ -9,11 +9,11 @@ param appName string = 'distrisuite-demo'
 @description('Published image, pinned by digest, for example ghcr.io/owner/name@sha256:...')
 param image string
 
-@description('Optional custom host name, for example demo.example.com. Set it before binding the certificate.')
-param customDomain string = ''
-
-@description('Resource ID of the managed certificate. Set it once bound, or a later deployment removes the binding.')
-param certificateId string = ''
+@description('Shared with the public proxy, which vouches for visitor addresses. Required, so a later deployment cannot drop it unnoticed.')
+@secure()
+@minLength(32)
+@maxLength(256)
+param proxyKey string
 
 @description('Simultaneous visitor workspaces. Measured with four at 1 vCPU and 2 GiB.')
 @minValue(1)
@@ -69,19 +69,15 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
         allowInsecure: false
         targetPort: 8080
         transport: 'http'
-        customDomains: empty(certificateId)
-          ? []
-          : [
-              {
-                name: customDomain
-                certificateId: certificateId
-                bindingType: 'SniEnabled'
-              }
-            ]
       }
+      secrets: [
+        {
+          name: 'proxy-key'
+          value: proxyKey
+        }
+      ]
     }
     template: {
-      terminationGracePeriodSeconds: 30
       containers: [
         {
           name: 'demo'
@@ -93,11 +89,15 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
           env: [
             {
               name: 'DISTRI_DEMO_ORIGINS'
-              value: empty(customDomain) ? generatedOrigin : '${generatedOrigin},https://${customDomain}'
+              value: generatedOrigin
             }
             {
               name: 'DISTRI_DEMO_TRUST_FORWARDED'
               value: 'true'
+            }
+            {
+              name: 'DISTRI_DEMO_PROXY_KEY'
+              secretRef: 'proxy-key'
             }
             {
               name: 'DISTRI_DEMO_CAPACITY'
@@ -159,4 +159,3 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
 
 output origin string = generatedOrigin
 output host string = app.properties.configuration.ingress.fqdn
-output domainVerification string = app.properties.customDomainVerificationId

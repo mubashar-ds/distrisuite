@@ -1,4 +1,4 @@
-import { status, start, live, startMessage, endedMessage } from "./visitor.mjs";
+import { status, start, live, startMessage, endedMessage, ending, recall, forget } from "./visitor.mjs";
 
 const notice = document.querySelector("#notice");
 const dialog = document.querySelector("#switch");
@@ -43,11 +43,15 @@ document.querySelector("#cancel").onclick = () => dialog.close();
 document.querySelector("#replace").onclick = () => { dialog.close(); open(chosen,agreed); };
 
 async function refresh() {
+  // Read first. A workspace opened in another tab meanwhile keeps its own reminder.
+  const noted = recall();
   const session = await status().catch(()=>null);
   if (!session) return;
+  const reason = ending(session,noted);
+  if (session.state==="ended" && noted) forget(noted.run);
   if (live(session))
     show("You have a workspace open.",{href:"/demo",textContent:"Return to your workspace"},true);
-  else if (session.state==="ended" && session.reason!=="closed") show(endedMessage(session.reason)+" You can start a new one below.");
+  else if (reason) show(endedMessage(reason)+" You can start a new one below.");
   else if (!session.available) show(startMessage("CAPACITY_REACHED",60),{href:"/example",textContent:"Open the sample report"});
 }
 // The browser may restore this page from memory with its buttons still disabled.

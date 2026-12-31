@@ -1,6 +1,6 @@
 # DistriSuite demo storage
 
-The deployed [Cloudflare Worker](cloudflare/README.md) fetches the dashboard from the Azure static website and serves it at [distrisuite.mubashar.tech](https://distrisuite.mubashar.tech/).
+The [Cloudflare Worker](cloudflare/README.md) fetches the INV-104 report from the Azure static website and serves it at [distrisuite.mubashar.tech/index.html](https://distrisuite.mubashar.tech/index.html). It does not depend on the interactive demonstration, which has its own [template](container-app.bicep) and [guide](../docs/hosted-demo-deployment.md).
 
 ## Deployment
 

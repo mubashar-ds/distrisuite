@@ -1,6 +1,6 @@
 # Hosted demonstration
 
-A container that gives each visitor a private, temporary DistriSuite workspace with fictional data. It runs the same business routes, migrations and PostgreSQL rules as the [local demo](../demo/README.md). It has been tested locally in Docker. It has not been deployed. See the [deployment guide](hosted-demo-deployment.md).
+A container that gives each visitor a private, temporary DistriSuite workspace with fictional data. It runs the same business routes, migrations and PostgreSQL rules as the [local demo](../demo/README.md). It runs on Azure Container Apps. See the [deployment guide](hosted-demo-deployment.md), and [branded hosting](branded-hosting.md) for the public address.
 
 ## What a visitor gets
 
@@ -10,7 +10,7 @@ A container that gives each visitor a private, temporary DistriSuite workspace w
 | Guided Walkthrough | An empty warehouse and six explained steps for INV-PK-001, ending at 928 sellable + 18 held = 946 on site and PKR 20,000 potential exposure |
 | Explore Engineering | Links to the architecture, business case, source and release. No workspace is created |
 
-The INV-104 report is also served at `/example`. It needs no workspace and remains available when every workspace is in use.
+The INV-104 report is also served at `/example`. It needs no workspace, so it can be read when every workspace is in use.
 
 ## How it is built
 
@@ -33,6 +33,8 @@ Everything runs in one container as one non-root user. Only the gateway's web po
 
 **Identity stays on the server.** The browser holds an opaque, HTTP-only, same-site cookie. The gateway stores only its hash, finds the workspace and adds a five-minute token signed with that workspace's own key. A token from one workspace is rejected by every other. Any `Authorization` header sent by a browser is ignored.
 
+**The browser keeps one small note.** The session cookie outlives a workspace, and a restarted service no longer knows how that workspace ended. The page therefore stores the workspace's random identifier and closing time in local storage. The start page explains an ending only when this note exists, then removes it, so the explanation appears once. A normal ending also removes it. A tab can remove only the note of the workspace it knows. If the browser blocks storage, the start page shows no explanation.
+
 **Tabs act only on the workspace they show.** All tabs share the cookie, so the cookie alone cannot tell an old tab from a new one. Pages therefore name their workspace when they end it, replace it or send a business request. The server compares that name with the session's current workspace. On a business request, a missing, repeated or different name is refused with `WORKSPACE_CHANGED`. The old tab then offers to open the current workspace. The name grants no access without the cookie.
 
 ## Workspace lifecycle
@@ -40,7 +42,8 @@ Everything runs in one container as one non-root user. Only the gateway's web po
 | Event | Behavior |
 | --- | --- |
 | Refresh or second tab | Returns to the same workspace |
-| Starting the other choice | Asks first, then closes the open workspace permanently |
+| Starting the other choice | Asks first, then closes the open workspace permanently. Its slot and the start are reserved before it closes, so another visitor cannot take them. A refused start leaves it open |
+| Ending the demonstration | Returns to the start page once the server confirms. Without confirmation, the page says so and offers a retry or a return to the workspace |
 | Old tab after a replacement | Cannot end, replace, extend or write to the newer workspace. It offers to open the current one |
 | 15 minutes without a business request | Closes. A reminder appears about two minutes before |
 | One hour in total | Closes, even if active |
@@ -48,7 +51,7 @@ Everything runs in one container as one non-root user. Only the gateway's web po
 | Setup fails or is interrupted | Server and files are removed and the slot is released |
 | Every slot in use | A plain message with the INV-104 report as an alternative |
 | Application process stops | Only that visitor's session ends |
-| Container restarts | All workspaces are lost. Visitors see an explanation and can start again |
+| Container restarts or scales to zero | All workspaces are lost. A visitor with an unfinished visit sees an explanation. Others see the normal start page |
 
 Access ends before removal begins. Requests already running may finish first. A slot is released only when the server has stopped and its files are gone. If that cannot be confirmed, the slot is quarantined and cleanup is retried every 30 seconds. Workspace identifiers and directories are never reused. If every slot is quarantined, the liveness check fails so the platform restarts the container.
 
@@ -61,6 +64,7 @@ Settings use the `DISTRI_DEMO_` prefix. [settings.py](../hosted/settings.py) has
 | `CAPACITY` | 4 workspaces, including those being prepared or removed. Setup runs one at a time |
 | `IDLE_SECONDS`, `SESSION_SECONDS` | 900 and 3,600. One hour is also the maximum |
 | `STARTS_PER_CLIENT`, `STARTS_TOTAL` | 6 and 40 in ten minutes |
+| `PROXY_KEY` | Unset. When set, a proxy presenting it supplies the visitor address for start limits |
 | `REQUESTS_PER_SECOND`, `REQUEST_BURST` | 20 and 120 per workspace |
 | `WRITES_PER_WORKSPACE` | 500 distinct postings. Retries are always accepted |
 | Request body | 128 KiB |
@@ -98,11 +102,13 @@ docker build --platform linux/amd64 -t distrisuite-demo:local .
 docker run --rm --name distrisuite-demo-local --cpus 1 --memory 2g -p 127.0.0.1:8080:8080 distrisuite-demo:local
 ```
 
-The acceptance checks create uniquely named containers and remove them afterwards. Run `measure` on its own, because other load changes the figures.
+The acceptance checks create uniquely named containers and remove them afterwards. Run `measure` on its own, because other load changes the figures. The `branded` checks add the Cloudflare Worker in its local runtime and need `npm ci` in `infra/cloudflare`.
 
 ```powershell
 uv run --locked --no-sync python -m integration.container distrisuite-demo:local lifecycle
 uv run --locked --no-sync python -m integration.container distrisuite-demo:local browser --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+uv run --locked --no-sync python -m integration.container distrisuite-demo:local branded
+uv run --locked --no-sync python -m integration.container distrisuite-demo:local branded --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
 uv run --locked --no-sync python -m integration.container distrisuite-demo:local measure
 ```
 

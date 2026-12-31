@@ -3,19 +3,30 @@
 python -m integration.container IMAGE measure --cpus 1 --memory 2g
 python -m integration.container IMAGE lifecycle
 python -m integration.container IMAGE browser --chrome PATH_TO_BROWSER
+python -m integration.container IMAGE branded [--chrome PATH_TO_BROWSER]
+
+The branded check places the Cloudflare Worker, running in workerd, in front of the
+container. Install it first with npm ci in infra/cloudflare.
 """
 
 import argparse
 import json
+import os
 import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_hex
 from tempfile import TemporaryDirectory
 
 import httpx
+
+SITE = "https://distrisuite.mubashar.tech"
+AZURE = (
+    "https://distrisuite-demo.victorioussmoke-c55e3228.uaenorth.azurecontainerapps.io"
+)
 
 
 def docker(*args, check=True, stderr=subprocess.PIPE):
@@ -39,7 +50,7 @@ class Container:
             port = probe.getsockname()[1]
         self.name = "distri-acceptance-" + token_hex(6)
         self.origin = f"http://127.0.0.1:{port}"
-        settings["origins"] = self.origin
+        settings.setdefault("origins", self.origin)
         options = []
         for name, value in settings.items():
             options += ["-e", f"DISTRI_DEMO_{name.upper()}={value}"]
@@ -90,8 +101,8 @@ class Container:
 
 
 class Visitor:
-    def __init__(self, box):
-        self.http = httpx.Client(
+    def __init__(self, box, http=None):
+        self.http = http or httpx.Client(
             base_url=box.origin, headers={"Origin": box.origin}, timeout=30
         )
         self.session = {}
@@ -290,15 +301,146 @@ def lifecycle(image, cpus, memory):
 
 
 def browser(image, cpus, memory, chrome):
-    profile = TemporaryDirectory(prefix="distri-browser-", ignore_cleanup_errors=True)
+    with Container(image, cpus, memory, starts_per_client=50, capacity=2) as box:
+        box.ready()
+        drive(chrome, box.origin)
+
+
+@contextmanager
+def worker(box, key):
+    """Yield the local HTTPS port of the Worker. The fixture certificate is self-signed."""
+    process = subprocess.Popen(
+        [
+            "node",
+            str(Path(__file__).with_name("branded_proxy.mjs")),
+            box.origin.rsplit(":", 1)[1],
+        ],
+        env=os.environ | {"PROXY_KEY": key},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        yield json.loads(process.stdout.readline())["port"]
+    finally:
+        process.stdin.close()
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+
+def branded(image, cpus, memory, chrome):
+    key = token_hex(32)
+    options = {"origins": AZURE, "trust_forwarded": "true", "proxy_key": key}
+    if chrome:
+        with (
+            Container(
+                image, cpus, memory, starts_per_client=50, capacity=2, **options
+            ) as box,
+            worker(box, key) as port,
+        ):
+            box.ready()
+            drive(chrome, SITE, str(port))
+        return
     with (
-        Container(image, cpus, memory, starts_per_client=50, capacity=2) as box,
-        profile as folder,
+        Container(image, cpus, memory, starts_per_client=2, **options) as box,
+        worker(box, key) as port,
     ):
         box.ready()
-        script = Path(__file__).with_name("hosted_browser.mjs")
+
+        def client(**headers):
+            headers = {"Host": SITE.removeprefix("https://"), "Origin": SITE} | headers
+            return httpx.Client(
+                base_url=f"https://127.0.0.1:{port}",
+                headers=headers,
+                verify=False,
+                timeout=90,
+            )
+
+        def visitor(address):
+            return Visitor(box, client(**{"CF-Connecting-IP": address}))
+
+        web = client()
+        for path, text in (
+            ("/", "Try Interactive Demo"),
+            ("/demo", "Your workspace"),
+            ("/example", "INV-104"),
+            ("/index.html", "Independent INV-104 report"),
+        ):
+            page = web.get(path)
+            expect((page.status_code, text in page.text), (200, True))
+            expect("azure" in (page.text + str(page.headers)).lower(), False)
+        for path in ("/demo/", "/health/ready", "/visitor/other"):
+            expect(web.get(path).status_code, 404)
+        print("Passed: pages, assets and the separate report on one host", flush=True)
+
+        one, two = visitor("192.0.2.1"), visitor("192.0.2.2")
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(Visitor.open, (one, two), ("interactive", "interactive")))
+        expect((one.sellable(), two.sellable()), (9124, 9124))
+        overview = one.get("/overview")
+        expect(overview.headers["cache-control"], "no-store")
+        key_lost = "lose-reply-" + token_hex(8)
+        unsure = one.sell("LOST-1", key_lost)
+        expect(unsure.status_code, 502)
+        expect(unsure.json()["error"]["code"], "RESULT_UNCONFIRMED")
+        expect(one.sell("LOST-1", key_lost).status_code, 200)
+        expect((one.sellable(), two.sellable()), (9123, 9124))
+        expect(two.http.get(one.path("/overview")).status_code, 404)
+        print("Passed: lost reply posts once, visitors stay separate", flush=True)
+
+        def refused(result, status, code):
+            expect((result.status_code, result.json()["error"]["code"]), (status, code))
+
+        sale = one.path("/sales")
+        foreign = {"Origin": "https://example.org"}
+        refused(one.http.post(sale, json={}, headers=foreign), 403, "FORBIDDEN")
+        run = one.session["run"]
+        for names in ([], [run, run], [two.session["run"]]):
+            headers = [(k, v) for k, v in one.http.headers.items()]
+            headers = [h for h in headers if h[0].lower() != "x-workspace"]
+            headers += [("X-Workspace", name) for name in names]
+            bare = client()
+            bare.headers = headers
+            bare.cookies = one.http.cookies
+            refused(bare.get(one.path("/overview")), 401, "WORKSPACE_CHANGED")
+        large = b'"' + b"x" * (128 * 1024) + b'"'
+        json_type = {"Content-Type": "application/json"}
+        refused(
+            one.http.post(sale, content=large, headers=json_type), 413, "BODY_TOO_LARGE"
+        )
+        stale = dict(one.http.headers)
+        body = {"mode": "guided", "replace": run}
+        expect(one.http.post("/visitor/session", json=body).status_code, 202)
+        expect(one.until("ready")["mode"], "guided")
+        old = one.http.get(sale, headers={"X-Workspace": stale["x-workspace"]})
+        refused(old, 401, "WORKSPACE_CHANGED")
+        expect((one.sellable(), two.sellable()), (0, 9124))
+        print(
+            "Passed: foreign, ambiguous and stale requests change nothing", flush=True
+        )
+
+        # Two starts are allowed for each address. Azure sees one address for all.
+        again = visitor("192.0.2.1").start("guided")
+        refused(again, 429, "TOO_MANY_STARTS")
+        expect(visitor("192.0.2.3").start("guided").status_code, 202)
+        logs = box.logs()
+        expect('"client_source": "proxy"' in logs, True)
+        for private in (key, "192.0.2.", "LOST-1"):
+            expect(private in logs, False)
+        print("Passed: start limits follow each visitor through the proxy", flush=True)
+
+
+def drive(chrome, origin, *port):
+    """Run the browser journeys. A port sends the origin's host name to loopback."""
+    script = Path(__file__).with_name("hosted_browser.mjs")
+    with TemporaryDirectory(
+        prefix="distri-browser-", ignore_cleanup_errors=True
+    ) as folder:
+        browser = str(Path(chrome).resolve(True))
         subprocess.run(
-            ["node", str(script), str(Path(chrome).resolve(True)), folder, box.origin],
+            ["node", str(script), browser, folder, origin, *port],
             timeout=150,
             check=True,
         )
@@ -307,13 +449,14 @@ def browser(image, cpus, memory, chrome):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image")
-    parser.add_argument("check", choices=("measure", "lifecycle", "browser"))
+    parser.add_argument("check", choices=("measure", "lifecycle", "browser", "branded"))
     parser.add_argument("--cpus", default="1")
     parser.add_argument("--memory", default="2g")
     parser.add_argument("--chrome")
     args = parser.parse_args()
-    if args.check == "browser":
-        browser(args.image, args.cpus, args.memory, args.chrome)
+    if args.check in ("browser", "branded"):
+        check = {"browser": browser, "branded": branded}[args.check]
+        check(args.image, args.cpus, args.memory, args.chrome)
         return
     {"measure": measure, "lifecycle": lifecycle}[args.check](
         args.image, args.cpus, args.memory

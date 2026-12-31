@@ -95,7 +95,7 @@ uv run --locked --no-sync ruff check .
 uv run --locked --no-sync ruff format --check .
 uv run --locked --no-sync python -m unittest discover -s tests -v
 node --test tests/operations.test.mjs
-node --test infra/cloudflare/worker.test.mjs
+node --test infra/cloudflare/worker.test.mjs infra/cloudflare/application.test.mjs
 uv run --locked --no-sync python -W error -m unittest discover -s integration -v
 uv run --locked --no-sync python build_demo.py
 ```

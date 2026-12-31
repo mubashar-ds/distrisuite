@@ -21,7 +21,7 @@ test("GET serves only the fixed HTML and strips visitor and upstream headers", a
       },
     }),
   );
-  const visitor = new Request(site + "/?next=https://example.org", {
+  const visitor = new Request(site + "/index.html?next=https://example.org", {
     headers: {
       Cookie: "demo=1",
       Authorization: "Bearer example",
@@ -78,7 +78,7 @@ test("accepts exactly 256 KiB without changing the bytes", async (t) => {
     },
   });
   t.mock.method(globalThis, "fetch", async () => new Response(body, { headers }));
-  const response = await request("/");
+  const response = await request("/index.html");
   assert.equal(response.status, 200);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
 });
@@ -91,12 +91,12 @@ test("rejects an oversized Content-Length before reading, including on HEAD", as
   t.mock.method(globalThis, "fetch", async (_, { method }) =>
     new Response(method === "HEAD" ? null : body, { headers }),
   );
-  const response = await request("/");
+  const response = await request("/index.html");
   assert.equal(response.status, 502);
   assert.equal(await response.text(), "Bad Gateway");
   assert.equal(pull.mock.callCount(), 0);
   assert.equal(cancel.mock.callCount(), 1);
-  const head = await request("/", "HEAD");
+  const head = await request("/index.html", "HEAD");
   assert.equal(head.status, 502);
   assert.equal(head.body, null);
 });
@@ -118,7 +118,7 @@ for (const length of [null, "12"]) {
       cancel,
     }, { highWaterMark: 0 });
     t.mock.method(globalThis, "fetch", async () => new Response(body, { headers }));
-    const response = await request("/");
+    const response = await request("/index.html");
     assert.equal(response.status, 502);
     assert.equal(await response.text(), "Bad Gateway");
     assert.equal(cancel.mock.callCount(), 1);
@@ -128,11 +128,27 @@ for (const length of [null, "12"]) {
 test("HTTP redirects use the fixed hostname and omit the query", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", () => null);
   for (const [path, method] of [["/", "HEAD"], ["/index.html", "GET"]]) {
-    const visitor = new Request("http://example.org:8080" + path + "?x=1", { method });
+    const visitor = new Request("http://distrisuite.mubashar.tech:8080" + path + "?x=1", { method });
     const response = await worker.fetch(visitor);
     assert.equal(response.status, 308);
     assert.equal(response.headers.get("location"), site + path);
     assert.equal(response.body, null);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("other hosts, ports and insecure visitor requests never reach Azure", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => null);
+  for (const [url, status] of [
+    ["https://example.org/", 421],
+    ["http://example.org/index.html", 421],
+    ["https://distrisuite.mubashar.tech:8443/", 421],
+    ["https://www.distrisuite.mubashar.tech/", 421],
+    ["http://distrisuite.mubashar.tech/visitor/session", 403],
+  ]) {
+    const response = await worker.fetch(new Request(url));
+    assert.equal(response.status, status, url);
+    assert.equal(response.headers.get("location"), null);
   }
   assert.equal(fetch.mock.callCount(), 0);
 });
@@ -146,7 +162,7 @@ test("unknown paths and unsupported methods never reach Azure", async (t) => {
   assert.equal(missing.status, 404);
   assert.equal(missing.body, null);
   for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
-    const response = await request("/", method);
+    const response = await request("/index.html", method);
     assert.equal(response.status, 405);
     assert.equal(response.headers.get("allow"), "GET, HEAD");
   }
@@ -180,10 +196,10 @@ test("network errors are private, including on HEAD", async (t) => {
   t.mock.method(globalThis, "fetch", async () => {
     throw new Error("internal detail");
   });
-  const response = await request("/");
+  const response = await request("/index.html");
   assert.equal(response.status, 502);
   assert.equal(await response.text(), "Bad Gateway");
-  const head = await request("/", "HEAD");
+  const head = await request("/index.html", "HEAD");
   assert.equal(head.status, 502);
   assert.equal(head.body, null);
 });
@@ -195,7 +211,7 @@ for (const stage of ["headers", "body"]) {
       if (stage === "headers") return new Promise(() => {});
       return new Response(new ReadableStream(), { headers: { "Content-Type": "text/html" } });
     });
-    const pending = request("/");
+    const pending = request("/index.html");
     await new Promise(setImmediate);
     const sent = new Request(...fetch.mock.calls[0].arguments);
     t.mock.timers.tick(4999);
