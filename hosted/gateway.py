@@ -302,8 +302,9 @@ def create_gateway(settings: Settings, workspaces: Workspaces | None = None):
     async def forward(request, workspace):
         if workspace is None:
             return problem(401, "SESSION_ENDED")
-        if request.headers.get("x-workspace", workspace.id) != workspace.id:
-            # Checked first, so an old tab cannot use or extend the newer workspace.
+        if request.headers.getlist("x-workspace") != [workspace.id]:
+            # Exactly one match is required. Checked first, so a stale or unnamed
+            # request cannot use or extend the current workspace.
             return problem(401, "WORKSPACE_CHANGED")
         if workspace.state != "ready":
             return problem(503, "WORKSPACE_PREPARING", 2)

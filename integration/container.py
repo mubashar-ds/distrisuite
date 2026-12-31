@@ -106,6 +106,8 @@ class Visitor:
         limit = time.monotonic() + seconds
         while time.monotonic() < limit:
             self.session = self.status()
+            if run := self.session.get("run"):
+                self.http.headers["X-Workspace"] = run
             if self.session["state"] in states:
                 return self.session
             time.sleep(0.1)

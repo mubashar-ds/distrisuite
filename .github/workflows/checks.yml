@@ -58,10 +58,10 @@ jobs:
           if demo.countTestCases() < 10:
               raise SystemExit("Missing mandatory demo coverage")
           hosted = unittest.defaultTestLoader.loadTestsFromName("test_hosted")
-          if hosted.countTestCases() < 36:
+          if hosted.countTestCases() < 37:
               raise SystemExit("Missing mandatory hosted session coverage")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 167:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 168:
               raise SystemExit("Incomplete offline coverage")
           PY
       - name: Check operational client

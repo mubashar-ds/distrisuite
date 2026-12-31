@@ -33,7 +33,7 @@ Everything runs in one container as one non-root user. Only the gateway's web po
 
 **Identity stays on the server.** The browser holds an opaque, HTTP-only, same-site cookie. The gateway stores only its hash, finds the workspace and adds a five-minute token signed with that workspace's own key. A token from one workspace is rejected by every other. Any `Authorization` header sent by a browser is ignored.
 
-**Tabs act only on the workspace they show.** All tabs share the cookie, so the cookie alone cannot tell an old tab from a new one. Pages therefore name their workspace when they end it, replace it or send a business request. The server compares that name with the session's current workspace and refuses a mismatch with `WORKSPACE_CHANGED`. The old tab then offers to open the current workspace. The name grants no access without the cookie.
+**Tabs act only on the workspace they show.** All tabs share the cookie, so the cookie alone cannot tell an old tab from a new one. Pages therefore name their workspace when they end it, replace it or send a business request. The server compares that name with the session's current workspace. On a business request, a missing, repeated or different name is refused with `WORKSPACE_CHANGED`. The old tab then offers to open the current workspace. The name grants no access without the cookie.
 
 ## Workspace lifecycle
 

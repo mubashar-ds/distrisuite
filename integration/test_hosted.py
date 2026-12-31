@@ -69,6 +69,8 @@ class Hosted(IsolatedAsyncioTestCase):
         first, second = await asyncio.gather(
             self.until(guided, "ready"), self.until(open_, "ready")
         )
+        guided.headers["X-Workspace"] = first["run"]
+        open_.headers["X-Workspace"] = second["run"]
         mine = f"/api/v1/businesses/{first['business']}"
         theirs = f"/api/v1/businesses/{second['business']}"
 
@@ -202,14 +204,15 @@ class Hosted(IsolatedAsyncioTestCase):
             (old["run"], old["business"]), (new["run"], new["business"])
         )
 
-        entry = {"Idempotency-Key": token_hex(16), "X-Workspace": old["run"]}
-        for business in (old["business"], new["business"]):
-            stale = await client.post(
-                f"/api/v1/businesses/{business}/purchase-invoices",
-                json=purchase(),
-                headers=entry,
-            )
-            self.assertEqual(stale.status_code, 401)
+        # An entry that names the old workspace, or none, is refused.
+        for name in ({"X-Workspace": old["run"]}, {}):
+            for business in (old["business"], new["business"]):
+                stale = await client.post(
+                    f"/api/v1/businesses/{business}/purchase-invoices",
+                    json=purchase(),
+                    headers=name | {"Idempotency-Key": token_hex(16)},
+                )
+                self.assertEqual(stale.status_code, 401)
         ended = await client.post("/visitor/end", json={"workspace": old["run"]})
         again = await client.post("/visitor/session", json=confirm)
         for result in (ended, again):

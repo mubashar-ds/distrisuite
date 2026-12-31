@@ -27,6 +27,11 @@ ORIGIN = "http://127.0.0.1:8080"
 JSON = {"Origin": ORIGIN}
 
 
+def named(session):
+    """Name the workspace, as every hosted page does on a business request."""
+    return {"X-Workspace": session["run"]}
+
+
 class Clock:
     now = 100.0
 
@@ -325,7 +330,7 @@ class Tabs(Harness):
         self.assertEqual((now["state"], now["run"]), ("ready", session["run"]))
         result = await client.get(
             f"/api/v1/businesses/{session['business']}/overview",
-            headers={"X-Workspace": session["run"]},
+            headers=named(session),
         )
         self.assertEqual(result.status_code, 201)
 
@@ -366,6 +371,47 @@ class Tabs(Harness):
         self.assertLessEqual(self.spaces.idle_left(workspace), 400)
         await self.assert_current(client, new)
         self.assertNotIn("x-workspace", self.upstream[-1].headers)
+
+    async def test_business_requests_need_exactly_one_matching_workspace(self):
+        client, session = await self.opened()
+        workspace = self.spaces.held[session["run"]]
+        workspace.touched -= 500
+        workspace.requests.rate = 0
+        touched, level = workspace.touched, workspace.requests.level
+        path = f"/api/v1/businesses/{session['business']}/sales"
+        run = session["run"].encode()
+        for names in (
+            [],
+            [b""],
+            [b" "],
+            [run, run],
+            [run, b"other"],
+            [b"other", run],
+            [run + b", " + run],
+            [b"0" * 32],
+            [run.upper() + b"0"],
+            [b"\xff"],
+        ):
+            for method in ("GET", "POST"):
+                with self.subTest(names=names, method=method):
+                    headers = [(b"Origin", ORIGIN.encode()), (b"Idempotency-Key", b"k")]
+                    headers += [(b"X-Workspace", name) for name in names]
+                    self.assert_changed(
+                        await client.request(method, path, headers=headers), 401
+                    )
+        self.assertEqual((self.upstream, workspace.writes), ([], set()))
+        self.assertEqual(
+            (workspace.touched, workspace.requests.level, workspace.active),
+            (touched, level, 0),
+        )
+        self.assertEqual(workspace.state, "ready")
+        accepted = await client.post(
+            path, json={}, headers=JSON | named(session) | {"Idempotency-Key": "k"}
+        )
+        self.assertEqual(accepted.status_code, 201)
+        self.assertEqual((len(self.upstream), workspace.writes), (1, {"k"}))
+        self.assertGreater(workspace.touched, touched)
+        self.assertNotIn("x-workspace", self.upstream[0].headers)
 
     async def test_simultaneous_replacements_create_one_workspace(self):
         client, old = await self.opened()
@@ -471,9 +517,11 @@ class Expiry(Harness):
             setattr(workspace, change, past[change])
             before = len(self.upstream)
             denied = await client.get(
-                f"/api/v1/businesses/{session['business']}/overview"
+                f"/api/v1/businesses/{session['business']}/overview",
+                headers=named(session),
             )
             self.assertEqual(denied.status_code, 401)
+            self.assertEqual(denied.json()["error"]["code"], "SESSION_ENDED")
             self.assertEqual(len(self.upstream), before)
             self.assertEqual(
                 (await client.get("/visitor/session")).json()["reason"], reason
@@ -487,7 +535,10 @@ class Expiry(Harness):
         self.assertLessEqual(
             (await client.get("/visitor/session")).json()["idle_left"], 800
         )
-        await client.get(f"/api/v1/businesses/{session['business']}/overview")
+        await client.get(
+            f"/api/v1/businesses/{session['business']}/overview",
+            headers=named(session),
+        )
         self.assertGreater(
             (await client.get("/visitor/session")).json()["idle_left"], 890
         )
@@ -513,6 +564,7 @@ class Forwarding(Harness):
             path,
             json={},
             headers=JSON
+            | named(session)
             | {
                 "Authorization": "Bearer forged",
                 "X-Forwarded-For": "1.2.3.4",
@@ -535,13 +587,16 @@ class Forwarding(Harness):
 
         async def post(key, **kw):
             kw = kw or {"json": {}}
-            headers = JSON | {"Idempotency-Key": key}
+            headers = JSON | named(session) | {"Idempotency-Key": key}
             return (await client.post(path, headers=headers, **kw)).status_code
 
         self.assertEqual(await post("a", content=b"x" * (128 * 1024 + 1)), 413)
         self.assertEqual([await post(k) for k in "abc"], [201, 201, 403])
         self.assertEqual(await post("a"), 201, "A retry is still accepted")
-        statuses = [(await client.get(path)).status_code for _ in range(12)]
+        statuses = [
+            (await client.get(path, headers=named(session))).status_code
+            for _ in range(12)
+        ]
         self.assertIn(429, statuses)
 
     async def test_lost_reply_is_reported_as_unconfirmed(self):
@@ -552,7 +607,9 @@ class Forwarding(Harness):
 
         self.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(drop))
         result = await client.post(
-            f"/api/v1/businesses/{session['business']}/sales", json={}, headers=JSON
+            f"/api/v1/businesses/{session['business']}/sales",
+            json={},
+            headers=JSON | named(session),
         )
         self.assertEqual(result.status_code, 502)
         self.assertEqual(result.json()["error"]["code"], "RESULT_UNCONFIRMED")
