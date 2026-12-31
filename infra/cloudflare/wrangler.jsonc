@@ -10,5 +10,9 @@
       "pattern": "distrisuite.mubashar.tech",
       "custom_domain": true
     }
-  ]
+  ],
+  // Deployment stops if this secret is missing. The value is never stored here.
+  "secrets": {
+    "required": ["PROXY_KEY"]
+  }
 }
