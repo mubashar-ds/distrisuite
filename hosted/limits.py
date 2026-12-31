@@ -44,13 +44,21 @@ class Starts:
                 waits.append(self.window - (now - times[0]))
         return int(max(waits)) + 1 if max(waits) else 0
 
-    def record(self, client: str):
+    def record(self, client: str) -> float:
+        """Count a start now. The result can be passed to `withdraw`."""
         now = self.clock()
         self.all.append(now)
         self.clients.setdefault(client, deque()).append(now)
         self.clients.move_to_end(client)
         while len(self.clients) > self.CLIENTS:
             self.clients.popitem(last=False)
+        return now
+
+    def withdraw(self, client: str, recorded: float):
+        """Return a counted start that opened no workspace."""
+        for times in (self.all, self.clients.get(client, deque())):
+            if recorded in times:
+                times.remove(recorded)
 
 
 def client_key(address: str) -> str:

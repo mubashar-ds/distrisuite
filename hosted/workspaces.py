@@ -76,6 +76,8 @@ class Workspaces:
         self.boot = self.base / ("boot-" + token_hex(8))
         self.held: dict[str, Workspace] = {}
         self.visitors: dict[str, Workspace] = {}
+        # Closing workspaces whose slot is promised to their replacement.
+        self.claims: set[str] = set()
         # Remember why recent sessions ended, never who used them.
         self.ended: OrderedDict[str, str] = OrderedDict()
         # One start at a time per session, so two tabs cannot replace each other blindly.
@@ -134,7 +136,8 @@ class Workspaces:
 
     @property
     def available(self) -> bool:
-        return not self.stopping and len(self.held) < self.settings.capacity
+        taken = len(self.held.keys() | self.claims)
+        return not self.stopping and taken < self.settings.capacity
 
     # Visitors
 
@@ -175,16 +178,20 @@ class Workspaces:
             raise Refused("CAPACITY_REACHED", 30)
         if wait := self.starts.wait(client):
             raise Refused("TOO_MANY_STARTS", wait)
-        if current:
-            self.retire(current, "replaced")
-            await asyncio.wait([current.removal], timeout=20)
-        if not self.available:
+        if not current and not self.available:
             raise Refused("CAPACITY_REACHED", self._next_opening())
         if shutil.disk_usage(self.boot).free < self.settings.min_free_mb * 1024**2:
             log.error("low_disk")
             raise Refused("CAPACITY_REACHED", 60)
-        # No await between the capacity check and taking the slot.
-        self.starts.record(client)
+        # No await between the checks and this line. Everything the new workspace needs
+        # is reserved before an open one is given up, so nobody can take it meanwhile.
+        recorded = self.starts.record(client)
+        if current:
+            try:
+                await self._take_over(current)
+            except BaseException:
+                self.starts.withdraw(client, recorded)
+                raise
         # Tabs share one cookie. Keeping a session this service issued means a slow
         # response can never overwrite a newer one. Unknown tokens are not adopted.
         known = token and (current or digest(token) in self.ended)
@@ -204,6 +211,18 @@ class Workspaces:
         self.visitors[workspace.visitor] = workspace
         workspace.setup = asyncio.create_task(self._provision(workspace))
         return workspace, secret
+
+    async def _take_over(self, current: Workspace):
+        """Close a workspace and keep its slot. The caller must fill it without an await."""
+        self.claims.add(current.id)
+        try:
+            self.retire(current, "replaced")
+            await asyncio.wait([current.removal], timeout=20)
+        finally:
+            self.claims.discard(current.id)
+        # Usually its slot is free now. If cleanup failed, only a spare one will do.
+        if not self.available:
+            raise Refused("CAPACITY_REACHED", self._next_opening())
 
     def _next_opening(self) -> int:
         now = time.monotonic()

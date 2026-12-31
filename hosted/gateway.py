@@ -11,6 +11,7 @@ import mimetypes
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from secrets import compare_digest
 from uuid import uuid4
 
 import httpx
@@ -192,12 +193,21 @@ def create_gateway(settings: Settings, workspaces: Workspaces | None = None):
             headers={"Cache-Control": "no-cache" if page else "public, max-age=300"},
         )
 
-    def client_of(request) -> str:
+    def client_of(request) -> tuple[str, str]:
+        """Return the address that counts towards start limits, and who supplied it."""
+        keys = request.headers.getlist("x-distri-proxy-key")
+        source = "proxy_refused" if keys else "direct"
+        if settings.proxy_key and len(keys) == 1:
+            expected = settings.proxy_key.get_secret_value().encode()
+            if compare_digest(keys[0].encode("latin-1"), expected):
+                # Several values join into one that is not an address.
+                clients = ",".join(request.headers.getlist("x-distri-client"))
+                return client_key(clients), "proxy"
         if settings.trust_forwarded:
             # Azure supplies only the last entry. Earlier ones come from the caller.
             forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
-            return client_key(forwarded.rsplit(",", 1)[-1])
-        return client_key(request.client.host if request.client else "")
+            return client_key(forwarded.rsplit(",", 1)[-1]), source
+        return client_key(request.client.host if request.client else ""), source
 
     def describe(token) -> dict:
         workspace = spaces.find(token)
@@ -236,10 +246,11 @@ def create_gateway(settings: Settings, workspaces: Workspaces | None = None):
             replace is None or (isinstance(replace, str) and replace)
         ):
             return problem(422, "INVALID_INPUT")
+        client, source = client_of(request)
         try:
             _, token = await spaces.start(
                 request.cookies.get(cookie),
-                client_of(request),
+                client,
                 data["mode"],
                 replace=replace,
             )
@@ -249,8 +260,13 @@ def create_gateway(settings: Settings, workspaces: Workspaces | None = None):
                 "WORKSPACE_CHANGED": 409,
                 "TOO_MANY_STARTS": 429,
             }.get(refusal.code, 503)
-            log.info("start_refused", extra={"outcome": refusal.code})
+            log.info(
+                "start_refused",
+                extra={"outcome": refusal.code, "client_source": source},
+            )
             return problem(status, refusal.code, refusal.retry_after)
+        if token:
+            log.info("start_accepted", extra={"client_source": source})
         response = JSONResponse(
             describe(token or request.cookies.get(cookie)), status_code=202
         )
@@ -375,6 +391,8 @@ def create_gateway(settings: Settings, workspaces: Workspaces | None = None):
             *(Route(path, asset, methods=["GET"]) for path in files),
         ],
     )
+    # Starlette would answer /demo/ with an absolute redirect naming the internal host.
+    app.router.redirect_slashes = False
     app.add_middleware(Boundary, settings=settings)
     app.state.workspaces = spaces
     return app

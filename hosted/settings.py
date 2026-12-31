@@ -4,12 +4,15 @@ from pathlib import Path
 from tempfile import gettempdir
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DISTRI_DEMO_", frozen=True)
+    # A failed check must not print the value it rejected.
+    model_config = SettingsConfigDict(
+        env_prefix="DISTRI_DEMO_", frozen=True, hide_input_in_errors=True
+    )
 
     # Comma-separated public origins, for example https://demo.example.com
     origins: str = "http://127.0.0.1:8080"
@@ -19,6 +22,8 @@ class Settings(BaseSettings):
     state_dir: Path = Path(gettempdir()) / "distrisuite-hosted"
     # Trust the last X-Forwarded-For entry. Enable only behind a managed ingress.
     trust_forwarded: bool = False
+    # Shared with the public proxy, which then vouches for the visitor's address.
+    proxy_key: SecretStr | None = None
 
     capacity: int = Field(default=4, ge=1, le=20)
     idle_seconds: int = Field(default=900, ge=1, le=3600)
@@ -51,6 +56,16 @@ class Settings(BaseSettings):
                 )
         if len({urlsplit(o).scheme for o in value.split(",")}) != 1:
             raise ValueError("Do not mix http and https origins")
+        return value
+
+    @field_validator("proxy_key")
+    @classmethod
+    def check_proxy_key(cls, value):
+        text = value.get_secret_value() if value else None
+        if text is not None and not (
+            32 <= len(text) <= 256 and all("!" <= char <= "~" for char in text)
+        ):
+            raise ValueError("Use 32 to 256 visible ASCII characters without spaces")
         return value
 
     @property
