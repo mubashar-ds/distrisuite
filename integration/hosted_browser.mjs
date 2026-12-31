@@ -5,11 +5,13 @@ import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import assert from "node:assert/strict";
 
-const [chrome, profile, origin] = process.argv.slice(2);
-const directory = "artifacts/hosted/"+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
+const [chrome, profile, origin, port443] = process.argv.slice(2);
+const directory = "artifacts/"+(port443?"branded/":"hosted/")+(chrome.toLowerCase().includes("msedge")?"edge":"chrome");
 mkdirSync(directory,{recursive:true});
 const browser = spawn(chrome,["--headless=new","--disable-background-networking","--disable-component-update",
   "--no-first-run","--no-default-browser-check","--disable-sync","--disable-extensions",
+  // Real name, real secure cookies, but every connection stays on this machine.
+  ...(port443?["--ignore-certificate-errors","--host-resolver-rules=MAP "+new URL(origin).hostname+":443 127.0.0.1:"+port443+",MAP * ~NOTFOUND,EXCLUDE 127.0.0.1"]:[]),
   "--user-data-dir="+profile,"--remote-debugging-port=0","about:blank"],{stdio:"ignore",windowsHide:true});
 
 async function wait(probe, label, seconds=12) {
@@ -40,6 +42,10 @@ class Page {
     this.call = link.call;
     this.problems = [];
     link.listeners.push((method,params)=>{
+      if (method==="Network.requestWillBeSent") {
+        const url = new URL(params.request.url);
+        if (url.protocol.startsWith("http") && url.origin!==origin) this.problems.push("left the visitor's address for "+url.host);
+      }
       if (method==="Runtime.exceptionThrown") this.problems.push("exception "+params.exceptionDetails.exception?.description);
       if (method==="Network.responseReceived" && params.response.status>=400)
         this.problems.push(params.response.status+" "+new URL(params.response.url).pathname.split("/").at(-1));
@@ -66,8 +72,8 @@ class Page {
   async press(text, scope="document") {
     const find = "[..."+scope+".querySelectorAll('button,a')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+" && b.offsetWidth && !b.disabled)";
     await wait(()=>this.run("Boolean("+find+")").catch(()=>false),"control "+text);
-    // Real pointer input also proves that nothing covers the control.
-    const {x,y} = await this.run("(()=>{const b="+find+";b.scrollIntoView({block:'center',behavior:'instant'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+    // Real pointer input also proves that nothing covers the control. A wrapped link has a box per line.
+    const {x,y} = await this.run("(()=>{const b="+find+";b.scrollIntoView({block:'center',behavior:'instant'});const r=b.getClientRects()[0];return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
     for (const type of ["mousePressed","mouseReleased"]) await this.call("Input.dispatchMouseEvent",{x,y,type,button:"left",clickCount:1});
   }
   async fits(label) {
@@ -202,6 +208,8 @@ try {
   await full.sees("All demonstration workspaces are in use");
   await full.capture("capacity-reached");
   await full.press("Open the sample report");
+  // The landing page mentions the report too, so wait for the address as well.
+  await wait(()=>full.run("location.href").then(href=>href===origin+"/example",()=>false),"sample report");
   await full.sees("INV-104");
   await full.fits("sample report");
   assert.deepEqual(full.problems,["503 session"]);
@@ -261,12 +269,52 @@ try {
   await one.press("Overview");
   await one.press("Open the current workspace");
   await one.sees("Step 1 of 6");
+  // The closing request never arrives. Nothing may claim that the workspace has gone.
+  const lose = `{const send=window.fetch;window.fetch=async(...args)=>{if(args[0]==="/visitor/end"){window.fetch=send;throw Error("lost");}return send(...args);};}0`;
+  await tab.run(lose);
   await tab.press("End demonstration");
+  await tab.sees("Closing was not confirmed");
+  await tab.fits("closing not confirmed");
+  await tab.capture("closing-unconfirmed");
+  const reminder = "JSON.parse(localStorage.getItem('distri.open'))?.run";
+  assert.equal(await tab.run(reminder),await quick.run("fetch('/visitor/session').then(r=>r.json()).then(s=>s.run)"));
+  await tab.press("Return to my workspace");
+  await tab.sees("Step 1 of 6");
+  await tab.run(lose);
+  await tab.press("End demonstration");
+  await tab.press("Try closing again");
   await tab.sees("Know what arrived");
+  console.log("An unconfirmed closure offered a return and a safe retry");
   await one.press("Inventory");
   await one.sees("This workspace is no longer available");
   await one.sees("Your workspace has been closed.");
   await one.capture("workspace-ended");
+
+  // A finished visit leaves nothing to explain, even once the service has forgotten it.
+  // Wait for its slot, because a capacity notice would be correct until then.
+  await wait(()=>two.run("fetch('/visitor/session',{credentials:'omit'}).then(r=>r.json()).then(s=>s.available)"),"released slot",30);
+  const back = await Page.open("/",first);
+  await delay(500);
+  assert.equal(await back.run("document.querySelector('#notice').hidden"),true);
+  assert.equal(await back.run("localStorage.getItem('distri.open')"),null);
+  // An old cookie alone says nothing. An unfinished visit is explained once.
+  const old = await Page.open("/example",await visitor()), secure = origin.startsWith("https:");
+  await old.call("Network.setCookie",{url:origin,name:secure?"__Host-distri":"distri",value:"x".repeat(43),path:"/",secure,httpOnly:true,sameSite:"Strict"});
+  const notice = async()=>{ await old.call("Page.navigate",{url:origin+"/"}); await old.sees("Know what arrived"); await delay(700); return old.run("document.querySelector('#notice').innerText"); };
+  assert.equal(await notice(),"");
+  assert.equal(await old.run("fetch('/visitor/session').then(r=>r.json()).then(s=>s.reason)"),"lost");
+  await old.run("localStorage.setItem('distri.open',JSON.stringify({run:'x',until:Math.ceil(Date.now()/1000)+600}))");
+  assert.match(await notice(),/^Your earlier workspace has closed\./);
+  assert.equal(await notice(),"");
+  // The service still knows this reason, and repeats it on every request.
+  await old.call("Page.addScriptToEvaluateOnNewDocument",{source:`const send=window.fetch;window.fetch=(url,...rest)=>
+    url==="/visitor/session"?Promise.resolve(Response.json({state:"ended",reason:"idle",available:true})):send(url,...rest);`});
+  assert.equal(await notice(),"");
+  await old.run("localStorage.setItem('distri.open',JSON.stringify({run:'x',until:1}))");
+  assert.match(await notice(),/^Your workspace closed after a period without activity\./);
+  assert.equal(await notice(),"");
+  assert.deepEqual(old.problems,[]);
+  console.log("An earlier workspace is mentioned only after an unfinished visit");
   assert.equal(await two.run("fetch('/visitor/session').then(r=>r.json()).then(s=>s.state)"),"ready");
   assert.deepEqual([two.problems,quick.problems],[[],["409 session"]]);
   assert.deepEqual([again.problems,late.problems],[["409 session","409 session"],["409 session","409 session"]]);
