@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { steps, position, facts } from "../web/hosted/tour.mjs";
 import { readFileSync, readdirSync } from "node:fs";
-import { startMessage, endedMessage, start, end, live } from "../web/hosted/visitor.mjs";
+import { startMessage, endedMessage, ending, recall, remember, forget, start, end, close, live } from "../web/hosted/visitor.mjs";
 import { connect, journalSlot } from "../web/operations/api.mjs";
 import { views } from "../web/operations/state.mjs";
 
@@ -83,4 +83,82 @@ test("pages never promise that removal has finished",()=>{
   const demo=readFileSync(new URL("demo.mjs",folder),"utf8");
   assert.match(demo,/This workspace is no longer available/);
   assert.match(demo,/You can start a fresh demonstration\./);
+});
+
+function storage(t, cache=new Map()) {
+  globalThis.localStorage={getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)};
+  t.after(()=>{ delete globalThis.localStorage; });
+  return cache;
+}
+const ended=reason=>({state:"ended",reason});
+const reasons=["idle","expired","failed","interrupted","restarted","lost"];
+
+test("an earlier workspace is explained only after an unfinished visit",t=>{
+  storage(t);
+  t.mock.timers.enable({apis:["Date"],now:1e12});
+  for (const reason of [...reasons,"closed"]) assert.equal(ending(ended(reason),recall()),null,"First visit: "+reason);
+  remember({run:"one",state:"preparing"});
+  assert.deepEqual(recall(),{run:"one",until:1e9+3600});
+  remember({run:"one",state:"ready",expires:1e9+600});
+  for (const reason of reasons) assert.equal(ending(ended(reason),recall()),reason);
+  assert.equal(ending(ended("closed"),recall()),null,"A normal closure needs no explanation");
+  for (const session of [null,{state:"none"},{state:"ready",run:"one"}]) assert.equal(ending(session,recall()),null);
+  t.mock.timers.tick(601000);
+  assert.equal(ending(ended("lost"),recall()),null,"Its hour would have passed anyway");
+  assert.equal(ending(ended("idle"),recall()),"idle","The service knows this reason");
+  forget("one");
+  for (const reason of reasons) assert.equal(ending(ended(reason),recall()),null,"Acknowledged: "+reason);
+});
+
+test("an old tab cannot clear the reminder of a newer workspace",t=>{
+  storage(t);
+  remember({run:"old",expires:4e9});
+  const noted=recall();
+  remember({run:"new",expires:4e9});
+  forget("old");
+  forget(noted.run);
+  forget(undefined);
+  assert.equal(recall().run,"new");
+  forget("new");
+  assert.equal(recall(),null);
+});
+
+test("blocked or damaged browser storage never breaks a page",t=>{
+  const cache=storage(t);
+  for (const value of ["","{","123","null","[]",'{"run":1,"until":2}','{"run":"x"}']) {
+    cache.set("distri.open",value);
+    assert.equal(recall(),null,value);
+  }
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,get(){ throw new Error("blocked"); }});
+  remember({run:"one"});
+  forget("one");
+  assert.equal(recall(),null);
+});
+
+test("closing is reported only when the server confirms it",async t=>{
+  const lost=()=>{ throw new TypeError("network"); };
+  const problem=(code,status)=>()=>Response.json({error:{code}},{status});
+  const is=session=>()=>Response.json(session);
+  const mine={state:"ready",run:"mine"}, newer={state:"ready",run:"newer"};
+  for (const [name,closing,session,expected,calls] of [
+    ["confirmed",is({state:"none"}),lost,"closed",1],
+    ["newer workspace",problem("WORKSPACE_CHANGED",409),lost,"replaced",1],
+    ["reply lost after closing",lost,is(ended("closed")),"closed",2],
+    ["service restarted",problem("UNAVAILABLE",502),is(ended("lost")),"closed",2],
+    ["request never arrived",lost,is(mine),"unknown",2],
+    ["refused",problem("REQUEST_TIMEOUT",408),is(mine),"unknown",2],
+    ["replaced meanwhile",lost,is(newer),"replaced",2],
+    ["replacement being prepared",lost,is({...newer,state:"preparing"}),"replaced",2],
+    ["no session shown",lost,is({state:"none"}),"unknown",2],
+    ["offline",lost,lost,"unknown",2]
+  ]) {
+    const sent=[];
+    const mock=t.mock.method(globalThis,"fetch",async(url,options)=>{
+      sent.push([url,options.body]);
+      return url==="/visitor/end"?closing():session();
+    });
+    assert.equal(await close("mine"),expected,name);
+    assert.deepEqual([sent.length,sent[0]],[calls,["/visitor/end",'{"workspace":"mine"}']],name);
+    mock.mock.restore();
+  }
 });
