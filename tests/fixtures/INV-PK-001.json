@@ -1,0 +1,24 @@
+{
+  "synthetic": true,
+  "note": "Fictional, hand-labelled example. The PDF named in source is kept in a separate practice kit, not in this repository, until the extraction task.",
+  "source": "INV-PK-001.pdf",
+  "page": 1,
+  "fields": {
+    "supplier": {"region": "Supplier code", "raw": "S1", "value": "S1"},
+    "invoice_ref": {"region": "Invoice, top right", "raw": "INV-PK-001", "value": "INV-PK-001"},
+    "currency": {"region": "Currency", "raw": "PKR", "value": "PKR"},
+    "sku": {"region": "First row, SKU", "raw": "00001", "value": "00001"},
+    "pack": {"region": "Quantity column heading", "raw": "Cartons", "value": "carton"},
+    "factor": {"region": "First row, Bottles / carton", "raw": "12", "value": 12},
+    "packs": {"region": "First row, Cartons", "raw": "100", "value": 100},
+    "price_basis": {"region": "Price column heading", "raw": "PKR / bottle", "value": "bottle"},
+    "unit_price": {"region": "First row, PKR / bottle", "raw": "500.00", "value": "500.00"},
+    "total": {"region": "Invoice total", "raw": "PKR 600,000.00", "value": "600000.00"},
+    "printed_units": {"region": "Total bottles", "raw": "1,200", "value": 1200}
+  },
+  "expected": {
+    "billed_units": 1200,
+    "calculated_total": "600000.00",
+    "status": "needs_review"
+  }
+}
